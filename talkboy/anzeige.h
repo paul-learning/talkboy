@@ -1,0 +1,217 @@
+// Zeichnet alles auf den Bildschirm. Aendert selbst nichts am Zustand.
+// Texte ohne Umlaute, weil die eingebauten Schriften keine haben.
+#pragma once
+#include <M5Unified.h>
+#include "layout.h"
+#include "modell.h"
+#include "regler.h"
+#include "speicher.h"
+
+static const char* const FX_NAME[FX_ANZAHL] = {"Normal", "Tief", "Hoch", "Robo", "Echo"};
+
+static constexpr uint16_t farbe(uint32_t rgb) {
+  return (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
+}
+static constexpr uint16_t C_BG = farbe(0x14171C), C_FELD = farbe(0x2A3038), C_TEXT = farbe(0xF2F4F7),
+                          C_GRAU = farbe(0x9AA4B2), C_ROT = farbe(0xD92D35), C_ROTHELL = farbe(0xFF6B70),
+                          C_GRUEN = farbe(0x1E9E54), C_GELB = farbe(0xFFC83D);
+
+class Anzeige {
+ public:
+  Anzeige(const Modell& modell, const Speicher& speicher) : _m(modell), _sd(speicher) {}
+
+  void startbild(const char* version) {
+    M5.Display.fillScreen(C_BG);
+    text("Talkboy", 160, 90, C_GELB, C_BG, &fonts::DejaVu40, middle_center);
+    text(version, 160, 130, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    text("Teste SD-Karte...", 160, 170, C_TEXT, C_BG, &fonts::DejaVu12, middle_center);
+  }
+
+  // Ganzer Bildschirm mit einem Satz, z. B. waehrend etwas laenger dauert
+  void hinweis(const char* s) {
+    M5.Display.fillScreen(C_BG);
+    text(s, 160, 120, C_TEXT, C_BG, &fonts::DejaVu18, middle_center);
+  }
+
+  void hauptseite() {
+    M5.Display.fillScreen(C_BG);
+    kopf(); info(); effekte(); tempo(); lautstaerke(); tasten();
+  }
+
+  void kopf() {
+    auto& d = M5.Display;
+    d.fillRect(0, 0, BREITE, 30, C_BG);
+    char s[40];
+    if (_sd.ok()) snprintf(s, sizeof(s), "SD ok  %.0f GB", _sd.groesseGB);
+    else snprintf(s, sizeof(s), "SD-Fehler: tippen");
+    d.fillCircle(12, 15, 5, _sd.ok() ? C_GRUEN : C_ROT);
+    text(s, 24, 15, C_TEXT, C_BG, &fonts::DejaVu12, middle_left);
+    int akku = M5.Power.getBatteryLevel();
+    if (akku < 0) return;
+    snprintf(s, sizeof(s), "Akku %d%%", akku);
+    text(s, 314, 15, C_GRAU, C_BG, &fonts::DejaVu12, middle_right);
+  }
+
+  void info() {
+    char s[48];
+    if (_m.audioLen == 0) {
+      infoText("Noch keine Aufnahme", C_GRAU);
+    } else {
+      float sek = (float)_m.audioLen / RATE;
+      if (_m.auswahl >= 0)
+        snprintf(s, sizeof(s), "Aufnahme %d von %d, %.1f s", _m.auswahl + 1, (int)_sd.nummern.size(), sek);
+      else snprintf(s, sizeof(s), "Nicht gespeichert, %.1f s", sek);
+      infoText(s, C_TEXT);
+      balken(0, C_GRUEN);
+    }
+    bool zurueck = _m.auswahl > 0 || (_m.auswahl < 0 && !_sd.nummern.empty());
+    bool vor = _m.auswahl >= 0 && _m.auswahl + 1 < (int)_sd.nummern.size();
+    knopf(F_ZURUECK, "<", C_FELD, zurueck ? C_TEXT : C_BG, &fonts::DejaVu18);
+    knopf(F_VOR, ">", C_FELD, vor ? C_TEXT : C_BG, &fonts::DejaVu18);
+  }
+
+  void infoText(const char* s, uint16_t farbe) {
+    M5.Display.fillRect(F_INFO.x, F_INFO.y, F_INFO.w, F_INFO.h, C_BG);
+    text(s, 160, 48, farbe, C_BG, &fonts::DejaVu12, middle_center);
+  }
+
+  void balken(float anteil, uint16_t farbe) {
+    int w = (int)(constrain(anteil, 0.0f, 1.0f) * 200);
+    M5.Display.fillRect(60, 62, w, 6, farbe);
+    M5.Display.fillRect(60 + w, 62, 200 - w, 6, C_FELD);
+  }
+
+  void aufnahmeStand(float sekunden, int maximum, float pegel) {
+    balken(pegel, C_ROT);
+    char s[32];
+    snprintf(s, sizeof(s), "  Aufnahme %.0f von %d s  ", sekunden, maximum);
+    text(s, 160, 48, C_ROTHELL, C_BG, &fonts::DejaVu12, middle_center);
+  }
+
+  void effekte() {
+    for (int i = 0; i < FX_ANZAHL; ++i) {
+      bool an = _m.effekt == i;
+      knopf(fxFeld(i), FX_NAME[i], an ? C_GELB : C_FELD, an ? C_BG : C_TEXT, &fonts::DejaVu12);
+    }
+  }
+
+  void tempo() {
+    auto& d = M5.Display;
+    const int bahn = TEMPO_X1 - TEMPO_X0;
+    auto zuX = [&](float t) { return TEMPO_X0 + (int)(anteilAusTempo(t) * bahn); };
+    d.fillRect(F_TEMPO.x, F_TEMPO.y, F_TEMPO.w, F_TEMPO.h, C_BG);
+    text("Tempo", 6, 138, C_GRAU, C_BG, &fonts::DejaVu12, middle_left);
+    char s[12];
+    snprintf(s, sizeof(s), "%.2fx", _m.tempo);
+    text(s, 6, 156, C_TEXT, C_BG, &fonts::DejaVu12, middle_left);
+    d.fillRoundRect(TEMPO_X0, TEMPO_Y - 3, bahn, 6, 3, C_FELD);
+    d.fillRect(zuX(1.0f) - 1, TEMPO_Y - 10, 2, 20, C_GRAU);
+    d.fillCircle(zuX(_m.tempo), TEMPO_Y, 12, C_GELB);
+  }
+
+  void lautstaerke() {
+    knopf(F_LEISER, "-", C_FELD, _m.lautstaerke > 0 ? C_TEXT : C_BG, &fonts::DejaVu24);
+    knopf(F_LAUTER, "+", C_FELD, _m.lautstaerke < LAUTSTAERKE_MAX ? C_TEXT : C_BG, &fonts::DejaVu24);
+    const Feld& f = F_LAUTSTAERKE;
+    M5.Display.fillRect(f.x, f.y, f.w, f.h, C_BG);
+    text("Vol", f.x + f.w / 2, 137, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    char s[8];
+    snprintf(s, sizeof(s), "%d", _m.lautstaerke);
+    text(s, f.x + f.w / 2, 156, C_TEXT, C_BG, &fonts::DejaVu12, middle_center);
+  }
+
+  void tasten() {
+    bool rec = _m.zustand == Zustand::AUFNAHME, play = _m.zustand == Zustand::ABSPIELEN;
+    knopf(F_REC, rec ? "Loslassen" : "REC halten", rec ? C_ROTHELL : C_ROT, rec ? C_BG : C_TEXT, &fonts::DejaVu18);
+    knopf(F_PLAY, play ? "STOPP" : "PLAY", play ? C_GELB : (_m.audioLen ? C_GRUEN : C_FELD), play ? C_BG : C_TEXT,
+          &fonts::DejaVu18);
+  }
+
+  void karteAntwortet() { text("Karte antwortet, teste...", 10, 132, C_GELB, C_BG, &fonts::DejaVu12, top_left); }
+
+  void sdAntwort() {
+    static uint8_t punkte = 0;
+    char s[48], v[8] = "?";
+    if (_sd.diag.volt > 0) snprintf(v, sizeof(v), "%.1f V", _sd.diag.volt);
+    punkte = (punkte + 1) % 4;
+    snprintf(s, sizeof(s), "Antwort %02X %02X, Strom %s %.*s   ", _sd.diag.ruhe, _sd.diag.cmd0, v, punkte, "...");
+    text(s, 10, 132, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
+  }
+
+  void sdSeite() {
+    auto& d = M5.Display;
+    d.fillScreen(C_BG);
+    text("SD-Karte", 10, 10, C_TEXT, C_BG, &fonts::DejaVu24, top_left);
+    char s[48], s2[64], s3[48];
+    const char* titel = "";
+    const char* z[4] = {"", "", "", ""};
+    snprintf(s, sizeof(s), "Groesse: %.1f GB", _sd.groesseGB);
+    bool formatierbar = _sd.status == SdStatus::KEIN_FAT32;
+    if (_m.formatFrage) {
+      titel = "Wirklich formatieren?";
+      z[0] = "Alles, was auf der Karte ist, wird"; z[1] = "geloescht. Dauert bis zu 3 Minuten.";
+    } else switch (_sd.status) {
+      case SdStatus::OK:
+        titel = "Erkannt, alles in Ordnung";
+        z[0] = s; snprintf(s3, sizeof(s3), "Schreiben und Lesen ok, %s MHz", TAKT_NAME[_sd.takt]); z[1] = s3;
+        snprintf(s2, sizeof(s2), "Kartenname: %s", _sd.diag.name); z[2] = s2;
+        break;
+      case SdStatus::KEINE_KARTE:
+        titel = "Keine Karte gefunden";
+        z[0] = "Karte jetzt langsam raus und rein."; z[1] = "Ich suche dabei dauernd weiter.";
+        z[3] = "Aufnehmen geht auch ohne Karte.";
+        break;
+      case SdStatus::KEIN_FAT32:
+        titel = "Karte da, aber nicht in FAT32";
+        z[0] = s; z[1] = "Der Talkboy kann sie formatieren."; z[2] = "Dabei wird sie geleert.";
+        snprintf(s2, sizeof(s2), "Gefunden: %s", _sd.diag.format); z[3] = s2;
+        break;
+      case SdStatus::WACKLIG:
+        titel = "Verbindung wackelt";
+        z[0] = "Karte antwortet, aber mit Lesefehlern."; z[1] = "Rausnehmen, neu einstecken, testen.";
+        z[2] = "Fehler bei 20/10/4/1/0.4 MHz:";
+        snprintf(s2, sizeof(s2), "%d / %d / %d / %d / %d", _sd.diag.fehler[0], _sd.diag.fehler[1], _sd.diag.fehler[2],
+                 _sd.diag.fehler[3], _sd.diag.fehler[4]);
+        z[3] = s2;
+        break;
+      case SdStatus::STARTFEHLER:
+        titel = "Karte da, startet aber nicht";
+        z[0] = "Andere Karte testen. Bitte Foto von:";
+        snprintf(s2, sizeof(s2), "%02X %02X %02X %02X %08X", _sd.diag.ruhe, _sd.diag.cmd0, _sd.diag.cmd8, _sd.diag.start,
+                 (unsigned)_sd.diag.ocr);
+        z[1] = s2; z[2] = _sd.diag.name;
+        break;
+      case SdStatus::SCHREIBFEHLER:
+        titel = "Speichern klappt nicht";
+        z[0] = s; z[1] = "Karte voll, schreibgeschuetzt"; z[2] = "oder defekt.";
+        break;
+    }
+    if (_sd.formatFehler && !_m.formatFrage) titel = "Formatieren hat nicht geklappt";
+    text(titel, 10, 50, _sd.ok() ? farbe(0x4CD486) : C_GELB, C_BG, &fonts::DejaVu18, top_left);
+    for (int i = 0; i < 4; ++i) text(z[i], 10, 84 + i * 24, C_TEXT, C_BG, &fonts::DejaVu12, top_left);
+    if (_sd.status == SdStatus::KEINE_KARTE) sdAntwort();
+    if (_m.formatFrage) {
+      knopf(F_SD_LINKS, "Abbrechen", C_FELD, C_TEXT, &fonts::DejaVu18);
+      knopf(F_SD_RECHTS, "Ja, leeren", C_ROT, C_TEXT, &fonts::DejaVu18);
+    } else {
+      knopf(F_SD_LINKS, formatierbar ? "Formatieren" : "Neu testen", C_FELD, C_TEXT, &fonts::DejaVu18);
+      knopf(F_SD_RECHTS, "Weiter", C_GRUEN, C_TEXT, &fonts::DejaVu18);
+    }
+  }
+
+ private:
+  const Modell& _m;
+  const Speicher& _sd;
+
+  static void text(const char* s, int x, int y, uint16_t fg, uint16_t bg, const lgfx::IFont* f, textdatum_t d) {
+    M5.Display.setFont(f);
+    M5.Display.setTextColor(fg, bg);
+    M5.Display.setTextDatum(d);
+    M5.Display.drawString(s, x, y);
+  }
+
+  static void knopf(const Feld& f, const char* s, uint16_t bg, uint16_t fg, const lgfx::IFont* font) {
+    M5.Display.fillRoundRect(f.x, f.y, f.w, f.h, 8, bg);
+    text(s, f.x + f.w / 2, f.y + f.h / 2, fg, bg, font, middle_center);
+  }
+};

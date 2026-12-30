@@ -6,7 +6,7 @@
 #include <sd_diskio.h>
 #include <algorithm>
 #include <vector>
-#include "effekte.h"
+#include "wav.h"
 
 enum class SdStatus : uint8_t { OK, KEINE_KARTE, KEIN_FAT32, WACKLIG, SCHREIBFEHLER, STARTFEHLER };
 
@@ -84,15 +84,15 @@ class Speicher {
   }
 
   bool speichern(const int16_t* d, size_t n, uint16_t& nummer) {
-    if (!ok()) return false;
+    if (!ok() || (!nummern.empty() && nummern.back() >= MAX_NUMMER)) return false;
     nummer = nummern.empty() ? 1 : nummern.back() + 1;
     char pfad[32];
     pfadFuer(nummer, pfad, sizeof(pfad));
     File f = SD.open(pfad, FILE_WRITE);
     if (!f) { status = SdStatus::SCHREIBFEHLER; return false; }
-    uint8_t kopf[44];
-    wavKopf(kopf, n * 2);
-    bool gut = f.write(kopf, 44) == 44;
+    uint8_t kopf[WAV_KOPF];
+    wavKopfSchreiben(kopf, n * 2);
+    bool gut = f.write(kopf, WAV_KOPF) == WAV_KOPF;
     const uint8_t* p = (const uint8_t*)d;
     size_t rest = n * 2;
     while (gut && rest) {
@@ -111,12 +111,10 @@ class Speicher {
     pfadFuer(nummer, pfad, sizeof(pfad));
     File f = SD.open(pfad, FILE_READ);
     if (!f) return 0;
-    uint8_t k[44];
+    uint8_t kopf[WAV_KOPF];
     size_t n = 0;
-    // Nur Dateien, die der Talkboy selbst geschrieben hat (16 kHz, mono, 16 Bit)
-    if (f.read(k, 44) == 44 && !memcmp(k, "RIFF", 4) && !memcmp(k + 36, "data", 4) &&
-        k[22] == 1 && k[34] == 16 && (k[24] | k[25] << 8) == RATE) {
-      size_t bytes = std::min<size_t>(f.size() - 44, max * 2);
+    if (f.read(kopf, WAV_KOPF) == (int)WAV_KOPF && wavKopfPasst(kopf)) {
+      size_t bytes = std::min<size_t>(f.size() - WAV_KOPF, max * 2);
       uint8_t* p = (uint8_t*)d;
       while (n < bytes) {
         int g = f.read(p + n, std::min<size_t>(bytes - n, 8192));
@@ -129,14 +127,9 @@ class Speicher {
   }
 
  private:
-  static void pfadFuer(uint16_t nr, char* s, size_t len) { snprintf(s, len, "%s/A%04u.wav", ORDNER, nr); }
-
-  static void wavKopf(uint8_t* k, uint32_t bytes) {
-    auto u32 = [&](int o, uint32_t v) { for (int i = 0; i < 4; ++i) k[o + i] = v >> (8 * i); };
-    auto u16 = [&](int o, uint16_t v) { k[o] = v; k[o + 1] = v >> 8; };
-    memcpy(k, "RIFF", 4); u32(4, 36 + bytes); memcpy(k + 8, "WAVEfmt ", 8);
-    u32(16, 16); u16(20, 1); u16(22, 1); u32(24, RATE); u32(28, RATE * 2); u16(32, 2); u16(34, 16);
-    memcpy(k + 36, "data", 4); u32(40, bytes);
+  static void pfadFuer(uint16_t nr, char* s, size_t len) {
+    int n = snprintf(s, len, "%s/", ORDNER);
+    dateiname(nr, s + n, len - n);
   }
 
   // Schickt einen Befehl und liefert die erste Antwort (FF = keine). CS bleibt an.
@@ -295,12 +288,32 @@ class Speicher {
     File ordner = SD.open(ORDNER);
     if (!ordner) return;
     while (File f = ordner.openNextFile()) {
-      unsigned nr;
       const char* name = strrchr(f.name(), '/');
-      name = name ? name + 1 : f.name();
-      if (!f.isDirectory() && sscanf(name, "A%4u.wav", &nr) == 1) nummern.push_back(nr);
+      uint16_t nr = nummerAusDateiname(name ? name + 1 : f.name());
+      if (nr && !f.isDirectory()) nummern.push_back(nr);
       f.close();
     }
     std::sort(nummern.begin(), nummern.end());
   }
 };
+
+// Beim Druck auf Reset behaelt die SD-Karte ihren Strom und kann haengen bleiben.
+// Deshalb wird sie beim Start einmal kurz stromlos gemacht (nur Stromchip AXP192).
+static void sdNeustarten() {
+#ifdef ARDUINO
+  constexpr int PORT = 1, ADRESSE = 0x34, HZ = 400000;
+  lgfx::i2c::init(PORT, 21, 22);
+  auto id = lgfx::i2c::readRegister8(PORT, ADRESSE, 0x03, HZ);
+  if (id.has_value() && id.value() == 0x03) {
+    const int leitungen[] = {SD_CS, SD_SCK, SD_MOSI, 5, 15};  // 5 und 15 gehoeren zum Display
+    for (int p : leitungen) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
+    lgfx::i2c::writeRegister8(PORT, ADRESSE, 0x12, 0x00, (uint8_t)~0x04, HZ);  // LDO2 aus
+    delay(250);
+    digitalWrite(SD_CS, HIGH);
+    digitalWrite(5, HIGH);
+    lgfx::i2c::writeRegister8(PORT, ADRESSE, 0x12, 0x04, 0xFF, HZ);  // LDO2 an
+    delay(50);
+  }
+  lgfx::i2c::release(PORT);
+#endif
+}

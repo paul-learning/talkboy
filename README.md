@@ -1,6 +1,8 @@
 # Talkboy für den M5Stack Core2
 
-Testversion 2: aufnehmen, abspielen, Tempo und Effekte über den Touchscreen. Aufnahmen landen als WAV auf der SD-Karte im Ordner `talkboy`. Ohne Karte bleibt die letzte Aufnahme bis zum Ausschalten im Speicher.
+Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchscreen. Aufnahmen landen als WAV auf der SD-Karte im Ordner `talkboy`. Ohne Karte bleibt die letzte Aufnahme bis zum Ausschalten im Speicher.
+
+Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter.
 
 ## Einmalig einrichten (Windows, PowerShell)
 
@@ -37,11 +39,12 @@ arduino-cli monitor -p COM5 --config baudrate=115200
 
 ## Nur die fertige Datei aufspielen
 
-Braucht Python, aber keinen Compiler:
+Braucht Python, aber keinen Compiler. Die Datei stammt aus dem neuesten [Release](https://github.com/paul-learning/talkboy/releases/latest):
 
 ```powershell
 py -m pip install esptool
-py -m esptool --port COM5 write-flash 0x0 fertig\talkboy-test2.bin
+curl.exe -LO https://github.com/paul-learning/talkboy/releases/latest/download/talkboy.bin
+py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 ```
 
 ## Wenn etwas hakt
@@ -55,10 +58,24 @@ py -m esptool --port COM5 write-flash 0x0 fertig\talkboy-test2.bin
 
 ## Was wo liegt
 
-| Datei | Inhalt |
-|---|---|
-| `talkboy/talkboy.ino` | Bedienung, Bildschirm, Ablauf |
-| `talkboy/effekte.h` | Klang: Tempo, Tief, Hoch, Roboter, Echo |
-| `talkboy/speicher.h` | SD-Karte: Erkennung, Speichern, Laden |
-| `talkboy/sketch.yaml` | Board und feste Versionen |
-| `fertig/talkboy-test2.bin` | fertig gebaute Testversion 2 |
+| Datei | Inhalt | Test ohne Gerät |
+|---|---|---|
+| `talkboy/talkboy.ino` | Ablauf: Aufnehmen, Abspielen, Eingaben | |
+| `talkboy/modell.h` | Zustand der Bedienung | |
+| `talkboy/anzeige.h` | alles, was gezeichnet wird | |
+| `talkboy/layout.h` | Lage der Tasten auf dem Bildschirm | ja |
+| `talkboy/regler.h` | Tempo, Lautstärke, Effektwahl | ja |
+| `talkboy/effekte.h` | Klang: Tempo, Tief, Hoch, Roboter, Echo | ja |
+| `talkboy/lautheit.h` | lauterer Klang für den kleinen Lautsprecher | ja |
+| `talkboy/wav.h` | Dateiformat und Dateinamen | ja |
+| `talkboy/speicher.h` | SD-Karte: Erkennung, Speichern, Laden | |
+| `talkboy/sketch.yaml` | Board und feste Versionen | |
+| `tests/` | die Tests | |
+
+## Ändern und testen
+
+Änderungen kommen als Pull Request. GitHub Actions führt dabei die Tests aus und baut die Firmware. Die gebaute Datei hängt am Lauf unter „Artifacts“, so lässt sie sich vor dem Merge ausprobieren.
+
+Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin`.
+
+Die Tests laufen auch lokal mit `make -C tests` (Linux, macOS oder WSL).

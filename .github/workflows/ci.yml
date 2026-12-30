@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -C tests
+
+  firmware:
+    name: Firmware bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: 1.6.1
+      # Compiler und Bibliotheken (ueber 1 GB) nur neu laden, wenn sich die Versionen aendern
+      - uses: actions/cache@v6
+        with:
+          path: ~/.arduino15
+          key: arduino-${{ runner.os }}-${{ hashFiles('talkboy/sketch.yaml') }}
+      - run: arduino-cli compile --output-dir build talkboy
+      # arduino-cli fuellt die Datei mit FF auf 16 MB auf, das Ende braucht niemand
+      - name: Datei zum Aufspielen packen
+        run: |
+          python3 - <<'PY'
+          daten = open("build/talkboy.ino.merged.bin", "rb").read().rstrip(b"\xff")
+          assert daten[0x1000] == 0xE9 and daten[0x10000] == 0xE9, "Bootloader oder Programm fehlt"
+          open("talkboy.bin", "wb").write(daten)
+          print(len(daten), "Bytes")
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: talkboy-firmware
+          path: talkboy.bin
+          if-no-files-found: error
+
+  # Nach dem Merge: Hat sich VERSION geaendert, entsteht ein Release mit der fertigen Datei
+  release:
+    name: Release
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, firmware]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: talkboy-firmware
+      - run: |
+          version=$(sed -n 's/.*VERSION = "\(.*\)";.*/\1/p' talkboy/talkboy.ino)
+          test -n "$version"
+          tag=$(echo "$version" | tr 'A-Z ' 'a-z-')
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag gibt es schon, nichts zu tun"
+          else
+            gh release create "$tag" talkboy.bin --target "$GITHUB_SHA" --title "Talkboy $version" --generate-notes
+          fi
