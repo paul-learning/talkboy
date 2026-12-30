@@ -24,7 +24,7 @@ class Lautheit {
       _ziel = verstaerkung(_huelle);
     }
     _gain += 0.05f * (_ziel - _gain);
-    return weichBegrenzen(x * _gain) * PEGEL;
+    return weichBegrenzen(x * _gain, KNIE) * PEGEL;
   }
 
   void verarbeiteBlock(int16_t* d, size_t n) {
@@ -32,14 +32,19 @@ class Lautheit {
   }
 
   static float verstaerkung(float huelle) {
-    if (huelle < RAUSCHEN) return MAX_GAIN * huelle / RAUSCHEN;  // Rauschen nicht aufblasen
-    float g = 2.5f * powf(huelle, -0.6f);
+    if (huelle < RAUSCHEN) return MAX_GAIN * huelle / RAUSCHEN;  // leises Rauschen nicht aufblasen
+    float g = ANTRIEB * powf(huelle, -STAERKE);
     return g < MAX_GAIN ? g : MAX_GAIN;
   }
 
  private:
+  // Mehr ANTRIEB macht lauter, aber auch verzerrter. 1.3 haelt einen lauten Dauerton bei
+  // hoechstens etwa 12 % Klirrfaktor, uebliche Sprache liegt darunter. Der Test passt darauf auf.
+  static constexpr float ANTRIEB = 1.3f;
+  static constexpr float STAERKE = 0.8f;    // 0 = Unterschiede bleiben, 1 = alles gleich laut
+  static constexpr float KNIE = 0.85f;
   static constexpr float MAX_GAIN = 6.0f;
-  static constexpr float RAUSCHEN = 0.012f;
+  static constexpr float RAUSCHEN = 0.03f;  // darunter wird immer weniger angehoben
   static constexpr float ANSTIEG = 1.0f / (0.002f * RATE);  // 2 ms
   static constexpr float ABFALL = 1.0f / (0.080f * RATE);   // 80 ms
 

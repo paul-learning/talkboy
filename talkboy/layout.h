@@ -18,6 +18,9 @@ static constexpr Feld F_TEMPO{0, 124, 200, 46};
 static constexpr Feld F_LEISER{206, 126, 38, 42};
 static constexpr Feld F_LAUTSTAERKE{244, 126, 34, 42};
 static constexpr Feld F_LAUTER{278, 126, 38, 42};
+// Trefferflaechen der Lautstaerke, groesser als die gezeichneten Tasten
+static constexpr Feld T_LEISER{202, 122, 58, 50};
+static constexpr Feld T_LAUTER{260, 122, 60, 50};
 static constexpr Feld F_REC{4, 174, 154, 62};
 static constexpr Feld F_PLAY{162, 174, 154, 62};
 static constexpr Feld fxFeld(int i) { return {4 + i * 63, 78, 60, 42}; }

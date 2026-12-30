@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <algorithm>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 #include "../talkboy/effekte.h"
 #include "../talkboy/lautheit.h"
@@ -72,6 +73,18 @@ static float grundton(const Ton& d, size_t ab) {
   return bei ? (float)RATE / bei : 0;
 }
 
+// Anteil von allem, was nicht der Sinus selbst ist
+static double klirrfaktor(const Ton& d, float hz) {
+  double a = 0, b = 0, e = 0;
+  const size_t n = RATE, ab = d.size() - n;  // die letzte Sekunde, eingeschwungen
+  for (size_t i = ab; i < d.size(); ++i) {
+    double w = 2 * M_PI * hz * i / RATE;
+    a += d[i] * sin(w); b += d[i] * cos(w); e += (double)d[i] * d[i];
+  }
+  double ton = 2 * (a * a + b * b) / n;
+  return sqrt(fabs(e - ton) / ton);
+}
+
 static bool nahe(float a, float b, float anteil) { return fabsf(a - b) <= b * anteil; }
 
 static void testEffekte() {
@@ -134,8 +147,12 @@ static void testLautheit() {
   PRUEFE(laut > 1 && laut < leise, "laute Stellen x%.1f", laut);
   double bass = gewinn(summton(80, 1, 0.1f));
   PRUEFE(bass < leise / 4, "Bass x%.1f", bass);
-  double rauschen = gewinn(summton(800, 1, 0.001f));
+  double rauschen = gewinn(summton(800, 1, 0.003f));  // etwa -50 dB
   PRUEFE(rauschen < 1, "Rauschen x%.1f", rauschen);
+  double k = klirrfaktor(lauter1(summton(500, 2, 0.35f)), 500);
+  PRUEFE(k < 0.08, "Klirrfaktor mittel %.0f %%", k * 100);
+  k = klirrfaktor(lauter1(summton(500, 2, 0.75f)), 500);
+  PRUEFE(k < 0.13, "Klirrfaktor laut %.0f %%", k * 100);
   int s = spitze(lauter1(summton(800, 1, 1.0f)));
   PRUEFE(s <= 32767 * Lautheit::PEGEL + 1, "Spitze %d", s);
   PRUEFE(spitze(lauter1(Ton(RATE, 0))) == 0, "Stille bleibt still");
@@ -193,6 +210,14 @@ static void testLayout() {
       }
     }
   }
+  // Lautstaerke: Trefferflaeche deckt die Taste ab, ist gross genug und stoert keine Nachbarn
+  for (auto [taste, flaeche] : {std::pair<Feld, Feld>{F_LEISER, T_LEISER}, {F_LAUTER, T_LAUTER}}) {
+    PRUEFE(flaeche.trifft(taste.x, taste.y) && flaeche.trifft(taste.x + taste.w - 1, taste.y + taste.h - 1), "Taste");
+    PRUEFE(flaeche.w >= 48 && flaeche.h >= 48, "%d x %d", flaeche.w, flaeche.h);
+    PRUEFE(flaeche.x >= F_TEMPO.x + F_TEMPO.w && flaeche.y >= fxFeld(0).y + fxFeld(0).h &&
+           flaeche.y + flaeche.h <= F_PLAY.y && flaeche.x + flaeche.w <= BREITE, "Nachbarn");
+  }
+  PRUEFE(T_LEISER.x + T_LEISER.w <= T_LAUTER.x, "Lautstaerke-Flaechen ueberlappen");
   PRUEFE(F_TEMPO.trifft(TEMPO_X0, TEMPO_Y) && F_TEMPO.trifft(TEMPO_X1, TEMPO_Y), "Schieber liegt ausserhalb");
 }
 

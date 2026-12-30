@@ -66,8 +66,10 @@ static void aendereLautstaerke(int schritt) {
 
 // ---------- Abspielen ----------
 
+static void ladeDaten() { m.audioLen = m.auswahl >= 0 ? sd.laden(sd.nummern[m.auswahl], audio, MAX_N) : 0; }
+
 static void ladeAuswahl() {
-  m.audioLen = m.auswahl >= 0 ? sd.laden(sd.nummern[m.auswahl], audio, MAX_N) : 0;
+  ladeDaten();
   anzeige.info();
   anzeige.tasten();
   if (m.auswahl >= 0 && !m.audioLen) meldung("Datei nicht lesbar");
@@ -205,12 +207,13 @@ static void sucheKarte() {
 }
 
 static void verlasseSdSeite() {
+  anzeige.hinweis("Einen Moment...");
   m.zustand = Zustand::BEREIT;
   if (m.audioLen && m.auswahl < 0) {  // ohne Karte aufgenommen, jetzt vielleicht eine da
     if (speichereAufnahme()) m.auswahl = (int)sd.nummern.size() - 1;
   } else {
     m.auswahl = (int)sd.nummern.size() - 1;
-    ladeAuswahl();
+    ladeDaten();
   }
   anzeige.hauptseite();
 }
@@ -244,8 +247,8 @@ static void tippen(int x, int y) {
   if (F_REC.trifft(x, y)) { starteAufnahme(); return; }
   if (F_PLAY.trifft(x, y)) { m.zustand == Zustand::ABSPIELEN ? stoppe() : starteAbspielen(); return; }
   if (F_TEMPO.trifft(x, y)) { tempoZiehen = true; setzeTempo(x); return; }
-  if (F_LEISER.trifft(x, y)) { aendereLautstaerke(-1); return; }
-  if (F_LAUTER.trifft(x, y)) { aendereLautstaerke(1); return; }
+  if (T_LEISER.trifft(x, y)) { aendereLautstaerke(-1); return; }
+  if (T_LAUTER.trifft(x, y)) { aendereLautstaerke(1); return; }
   if (F_ZURUECK.trifft(x, y)) { blaettere(-1); return; }
   if (F_VOR.trifft(x, y)) { blaettere(1); return; }
   for (int i = 0; i < FX_ANZAHL; ++i) {
@@ -292,7 +295,7 @@ void setup() {
   delay(600);
   if (sd.ok()) {
     m.auswahl = (int)sd.nummern.size() - 1;
-    if (m.auswahl >= 0) m.audioLen = sd.laden(sd.nummern[m.auswahl], audio, MAX_N);
+    ladeDaten();
     anzeige.hauptseite();
   } else {
     m.zustand = Zustand::SD_SEITE;

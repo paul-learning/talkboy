@@ -34,7 +34,9 @@ jobs:
       # Compiler und Bibliotheken (ueber 1 GB) nur neu laden, wenn sich die Versionen aendern
       - uses: actions/cache@v6
         with:
-          path: ~/.arduino15
+          path: |
+            ~/.arduino15
+            !~/.arduino15/staging
           key: arduino-${{ runner.os }}-${{ hashFiles('talkboy/sketch.yaml') }}
       - run: arduino-cli compile --output-dir build talkboy
       # arduino-cli fuellt die Datei mit FF auf 16 MB auf, das Ende braucht niemand
