@@ -35,6 +35,7 @@ static Lautheit lautheit;
 static int16_t* audio = nullptr;     // aktuelle Aufnahme im PSRAM
 static int16_t* aufnahme = nullptr;  // hierhin wird aufgenommen, danach wird getauscht
 static size_t recN = 0;
+static size_t ungesichertN = 0;  // Laenge der ungespeicherten Aufnahme, solange sie in "aufnahme" geparkt ist
 static int16_t playBuf[3][PLAY_BLOCK];
 static int playIdx = 0;
 static bool playFertig = false;
@@ -247,31 +248,51 @@ static void sdSeiteTippen(int x, int y) {
 // ---------- Seite mit den Aufnahmen ----------
 
 static void oeffneListe() {
-  if (!sd.ok()) { meldung("Keine SD-Karte"); return; }
+  if (!sd.listeOffen()) { meldung("Keine SD-Karte"); return; }
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
   m.markiert = m.auswahl;
   m.listeAb = listenAnfang(m.markiert, LISTE_ZEILEN);
   zeigeSeite(Seite::LISTE);
 }
 
-// Die markierte Aufnahme wird zur aktuellen, geladen wird nur wenn noetig
+static bool markierteGeladen() { return m.markiert == m.auswahl && m.audioLen; }
+
+// Die markierte Aufnahme wird zur aktuellen, geladen wird nur wenn noetig.
+// Eine ungespeicherte Aufnahme wird so lange geparkt, bis die Liste sie zurueckholt.
 static void ladeMarkierte() {
-  if (m.markiert < 0 || m.markiert == m.auswahl) return;
+  if (m.markiert < 0 || markierteGeladen()) return;
+  if (m.auswahl < 0 && m.audioLen) {
+    std::swap(audio, aufnahme);
+    ungesichertN = m.audioLen;
+  }
   m.auswahl = m.markiert;
   ladeDaten();
 }
 
+// Holt eine geparkte Aufnahme zurueck. true, wenn die aktuelle Aufnahme nicht gespeichert ist.
+static bool holeUngesicherte() {
+  if (ungesichertN) {
+    std::swap(audio, aufnahme);
+    m.audioLen = ungesichertN;
+    m.auswahl = -1;
+    ungesichertN = 0;
+  }
+  return m.auswahl < 0 && m.audioLen;
+}
+
 static void verlasseListe() {
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
-  if (m.markiert != m.auswahl) anzeige.hinweis("Einen Moment...");
-  ladeMarkierte();
+  if (!holeUngesicherte() && m.markiert >= 0 && !markierteGeladen()) {
+    anzeige.hinweis("Einen Moment...");
+    ladeMarkierte();
+  }
   zeigeSeite(Seite::HAUPT);
   if (m.auswahl >= 0 && !m.audioLen) meldung("Datei nicht lesbar");
 }
 
 static void listePlay() {
   if (m.zustand == Zustand::ABSPIELEN) { stoppe(); return; }
-  if (m.markiert != m.auswahl) anzeige.listenKopf("Lade...");
+  if (!markierteGeladen()) anzeige.listenKopf("Lade...");
   ladeMarkierte();
   if (!m.audioLen) { meldung("Datei nicht lesbar"); return; }
   anzeige.listenKopf();
@@ -281,15 +302,21 @@ static void listePlay() {
 static void loescheMarkierte() {
   const int weg = m.markiert;
   m.loeschFrage = false;
-  const bool gut = sd.loeschen(weg);
+  bool gut = sd.loeschen(weg), nachgespeichert = false;
   if (gut) {
     if (m.auswahl == weg) m.audioLen = 0;
     m.auswahl = indexNachLoeschen(m.auswahl, weg);
     m.markiert = std::min(weg, (int)sd.aufnahmen.size() - 1);
+    if (holeUngesicherte()) {  // jetzt ist vielleicht Platz fuer sie
+      anzeige.hinweis("Einen Moment...");
+      nachgespeichert = sd.speichern(audio, m.audioLen);
+      if (nachgespeichert) m.markiert = m.auswahl = (int)sd.aufnahmen.size() - 1;
+    }
     m.listeAb = listenAnfang(m.markiert, LISTE_ZEILEN);
   }
   zeigeSeite(Seite::LISTE);
   if (!gut) meldung("Loeschen klappt nicht");
+  else if (nachgespeichert) meldung("Neue Aufnahme gesichert");
 }
 
 static void listeTippen(int x, int y) {
@@ -313,7 +340,11 @@ static void listeTippen(int x, int y) {
   const int schritt = F_HOCH.trifft(x, y) ? -1 : F_RUNTER.trifft(x, y) ? 1 : 0;
   if (schritt) {
     const int neu = listeBlaettern(m.listeAb, schritt, LISTE_ZEILEN, anzahl);
-    if (neu != m.listeAb) { m.listeAb = neu; zeigeSeite(Seite::LISTE); }
+    if (neu != m.listeAb) {
+      if (m.zustand == Zustand::ABSPIELEN) stoppe();
+      m.markiert = m.listeAb = neu;  // die markierte Zeile ist immer sichtbar
+      zeigeSeite(Seite::LISTE);
+    }
     return;
   }
   if (m.markiert < 0) return;
@@ -442,7 +473,7 @@ void loop() {
     kreise();
     if (meldungBis && millis() > meldungBis) {
       meldungBis = 0;
-      if (m.seite != Seite::HAUPT || m.zustand == Zustand::BEREIT) anzeige.meldung(nullptr);
+      anzeige.meldung(nullptr);
     }
     static uint32_t akkuZeit = 0;
     if (m.seite == Seite::HAUPT && m.zustand == Zustand::BEREIT && millis() - akkuZeit > 15000) { akkuZeit = millis(); anzeige.kopf(); }

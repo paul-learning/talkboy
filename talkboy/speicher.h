@@ -46,6 +46,9 @@ class Speicher {
 
   bool ok() const { return status == SdStatus::OK; }
 
+  // Auch auf einer vollen Karte lassen sich Aufnahmen anhoeren und loeschen
+  bool listeOffen() const { return ok() || !aufnahmen.empty(); }
+
   SdStatus pruefen() {
     SD.end();
     groesseGB = 0;
@@ -84,13 +87,18 @@ class Speicher {
   }
 
   bool speichern(const int16_t* d, size_t n) {
-    if (!ok() || (!aufnahmen.empty() && aufnahmen.back().nummer >= MAX_NUMMER)) return false;
+    if (!ok()) return false;
     Aufnahme a;
-    a.nummer = aufnahmen.empty() ? 1 : aufnahmen.back().nummer + 1;
     a.bytes = WAV_KOPF + n * 2;
     char pfad[PFAD_LAENGE];
-    pfadFuer(a, pfad);
-    File f = SD.open(pfad, FILE_WRITE);
+    int nr = aufnahmen.empty() ? 1 : aufnahmen.back().nummer + 1;
+    for (;; ++nr) {  // auch Dateien uebergehen, die nicht in der Liste stehen
+      if (nr > MAX_NUMMER) return false;
+      a.nummer = nr;
+      pfadFuer(a, pfad);
+      if (!SD.exists(pfad)) break;
+    }
+    File f = SD.open(pfad, "wx");  // x: niemals eine vorhandene Datei ueberschreiben
     if (!f) { status = SdStatus::SCHREIBFEHLER; return false; }
     uint8_t kopf[WAV_KOPF];
     wavKopfSchreiben(kopf, n * 2);
@@ -113,6 +121,7 @@ class Speicher {
     pfadFuer(aufnahmen[index], pfad);
     if (!SD.remove(pfad)) return false;
     aufnahmen.erase(aufnahmen.begin() + index);
+    status = SdStatus::OK;  // Loeschen ging, also ist die Karte beschreibbar und hat wieder Platz
     return true;
   }
 
@@ -269,6 +278,7 @@ class Speicher {
 
   SdStatus einrichten() {
     SdStatus ergebnis = SdStatus::WACKLIG;
+    int lesbar = -1;
     for (int t = 0; t < TAKTE; ++t) {
       diag.fehler[t] = leseFehler(TAKT_HZ[t]);
       SD_LOG("[SD] %s MHz: %d Fehler\n", TAKT_NAME[t], diag.fehler[t]);
@@ -280,7 +290,9 @@ class Speicher {
       if (schreibtest()) { auflisten(); return SdStatus::OK; }
       SD.end();
       ergebnis = SdStatus::SCHREIBFEHLER;  // vielleicht klappt es langsamer
+      if (lesbar < 0) lesbar = t;
     }
+    if (lesbar >= 0 && SD.begin(SD_CS, SPI, TAKT_HZ[lesbar])) { takt = lesbar; auflisten(); }
     return ergebnis;
   }
 
@@ -310,14 +322,16 @@ class Speicher {
   void auflisten() {
     File ordner = SD.open(ORDNER);
     if (!ordner) return;
-    while (File f = ordner.openNextFile()) {
-      const char* name = strrchr(f.name(), '/');
+    bool istOrdner = false;
+    for (;;) {
+      const auto pfad = ordner.getNextFileName(&istOrdner);
+      if (!pfad.length()) break;
       Aufnahme a;
-      if (!f.isDirectory() && dateinameLesen(name ? name + 1 : f.name(), a)) {
-        a.bytes = f.size();
-        aufnahmen.push_back(a);
-      }
+      if (istOrdner || !dateinameLesen(strrchr(pfad.c_str(), '/') + 1, a)) continue;
+      File f = SD.open(pfad.c_str(), FILE_READ);
+      if (f) a.bytes = f.size();  // eine unlesbare Datei steht mit 0 s in der Liste
       f.close();
+      aufnahmen.push_back(a);
     }
     std::sort(aufnahmen.begin(), aufnahmen.end(),
               [](const Aufnahme& a, const Aufnahme& b) { return a.nummer < b.nummer; });

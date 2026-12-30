@@ -2,7 +2,7 @@
 
 Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchscreen. Aufnahmen landen als WAV auf der SD-Karte im Ordner `talkboy`. Ohne Karte bleibt die letzte Aufnahme bis zum Ausschalten im Speicher.
 
-Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Der Name steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Am PC geht das Umbenennen genauso, mit höchstens 12 Zeichen und ohne Umlaute. Dateien mit anderen Namen zeigt der Talkboy nicht an.
+Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Der Name steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Am PC geht das Umbenennen genauso, mit höchstens 12 Zeichen und ohne Umlaute. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
 
 Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter.
 

@@ -76,7 +76,7 @@ class Anzeige {
     else snprintf(s, sizeof(s), "SD-Fehler");
     d.fillCircle(12, 15, 5, _sd.ok() ? C_GRUEN : C_ROT);
     text(s, 24, 15, C_TEXT, C_BG, &fonts::DejaVu12, middle_left);
-    knopf({F_LISTE.x, F_LISTE.y + 2, F_LISTE.w, F_LISTE.h - 3}, "Aufnahmen", C_FELD, _sd.ok() ? C_TEXT : C_GRAU,
+    knopf({F_LISTE.x, F_LISTE.y + 2, F_LISTE.w, F_LISTE.h - 3}, "Aufnahmen", C_FELD, _sd.listeOffen() ? C_TEXT : C_GRAU,
           &fonts::DejaVu12);
     int akku = M5.Power.getBatteryLevel();
     if (akku < 0) return;
@@ -220,6 +220,7 @@ class Anzeige {
       case SdStatus::SCHREIBFEHLER:
         titel = "Speichern klappt nicht";
         z[0] = s; z[1] = "Karte voll, schreibgeschuetzt"; z[2] = "oder defekt.";
+        if (!_sd.aufnahmen.empty()) z[3] = "Unter Aufnahmen kannst du loeschen.";
         break;
     }
     if (_sd.formatFehler && !_m.formatFrage) titel = "Formatieren hat nicht geklappt";
@@ -287,12 +288,14 @@ class Anzeige {
   }
 
   void loeschFrage() {
-    char s[20];
-    _sd.aufnahmen[_m.markiert].titel(s, sizeof(s));
+    const Aufnahme& a = _sd.aufnahmen[_m.markiert];
+    char s[20], s2[48];
+    a.titel(s, sizeof(s));
+    snprintf(s2, sizeof(s2), "Aufnahme %u, %.1f s", a.nummer, a.sekunden());  // unterscheidet gleiche Namen
     M5.Display.fillScreen(C_BG);
     text("Wirklich loeschen?", 160, 50, C_GELB, C_BG, &fonts::DejaVu24, middle_center);
     text(s, 160, 100, C_TEXT, C_BG, &fonts::DejaVu18, middle_center);
-    text("Die Aufnahme ist dann weg.", 160, 135, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    text(s2, 160, 135, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
     knopf(F_LOESCHEN_JA, "Ja, loeschen", C_ROT, C_TEXT, &fonts::DejaVu18);
     knopf(F_LOESCHEN_NEIN, "Behalten", C_FELD, C_TEXT, &fonts::DejaVu18);
   }
