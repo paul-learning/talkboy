@@ -35,7 +35,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: |
-            ~/.arduino15
+            ~/.arduino15/*
             !~/.arduino15/staging
           key: arduino-${{ runner.os }}-${{ hashFiles('talkboy/sketch.yaml') }}
       - run: arduino-cli compile --output-dir build talkboy
