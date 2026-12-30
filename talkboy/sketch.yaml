@@ -1,0 +1,11 @@
+# Legt Board und Versionen fest. arduino-cli laedt alles davon selbst herunter.
+profiles:
+  core2:
+    fqbn: esp32:esp32:m5stack_core2:UploadSpeed=921600
+    platforms:
+      - platform: esp32:esp32 (3.3.13)
+        platform_index_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    libraries:
+      - M5GFX (0.3.2)
+      - M5Unified (0.3.2)
+default_profile: core2
