@@ -10,6 +10,7 @@
 #include "../talkboy/lautheit.h"
 #include "../talkboy/layout.h"
 #include "../talkboy/regler.h"
+#include "../talkboy/tastatur.h"
 #include "../talkboy/wav.h"
 
 static int fehler = 0, geprueft = 0;
@@ -172,13 +173,75 @@ static void testWav() {
     falsch[i] ^= 3;
     PRUEFE(!wavKopfPasst(falsch), "falsches Byte %d angenommen", i);
   }
-  char name[16];
-  for (int nr : {1, 42, 9999}) {
-    dateiname(nr, name, sizeof(name));
-    PRUEFE(nummerAusDateiname(name) == nr, "%s", name);
+}
+
+static void testDateinamen() {
+  char datei[32];
+  const std::initializer_list<std::pair<Aufnahme, const char*>> paare = {
+      {{1, "", 0}, "A0001.wav"}, {{42, "Oma", 0}, "A0042 Oma.wav"}, {{9999, "Lied (2) & x", 0}, "A9999 Lied (2) & x.wav"}};
+  for (const auto& [soll, name] : paare) {
+    dateiname(soll, datei, sizeof(datei));
+    PRUEFE(!strcmp(datei, name), "%s statt %s", datei, name);
+    Aufnahme a;
+    PRUEFE(dateinameLesen(name, a) && a.nummer == soll.nummer && !strcmp(a.name, soll.name), "%s", name);
   }
-  for (const char* n : {"", "A0000.wav", "A1.wav", "A0001.wav.bak", "test.tmp", "._A0001.wav", "B0001.wav"})
-    PRUEFE(nummerAusDateiname(n) == 0, "'%s' angenommen", n);
+  for (const char* n : {"", ".wav", "A0000.wav", "A1.wav", "A0001.wav.bak", "test.tmp", "._A0001.wav", "B0001.wav",
+                        "A0001 .wav", "A0001  Oma.wav", "A0001 Oma .wav", "A0001Oma.wav", "A00012.wav", "A-001.wav",
+                        "A0001 dreizehnlange.wav", "A0001 M\xC3\xBCller.wav"}) {
+    Aufnahme a;
+    PRUEFE(!dateinameLesen(n, a), "'%s' angenommen", n);
+  }
+  Aufnahme a{7, "", WAV_KOPF + RATE * 2 * 3};
+  char titel[20];
+  a.titel(titel, sizeof(titel));
+  PRUEFE(!strcmp(titel, "Aufnahme 7") && a.sekunden() == 3, "%s %.1f s", titel, a.sekunden());
+  strcpy(a.name, "Oma");
+  a.titel(titel, sizeof(titel));
+  PRUEFE(!strcmp(titel, "Oma") && Aufnahme().sekunden() == 0, "%s", titel);
+}
+
+static void testTastatur() {
+  auto tippe = [](const char* tasten) {
+    static char name[NAME_LAENGE + 1];
+    name[0] = 0;
+    for (; *tasten; ++tasten) tasteEingeben(name, *tasten);
+    eingabeAbschliessen(name);
+    return name;
+  };
+  for (auto [tasten, soll] : std::initializer_list<std::pair<const char*, const char*>>{
+           {"OMA", "Oma"}, {"OMA LIED 2", "Oma Lied 2"}, {"  OMA  X", "Oma X"}, {"OMA ", "Oma"}, {"\b", ""},
+           {"AB\b\b\bC", "C"}, {" ", ""}, {"ABCDEFGHIJKLMNO", "Abcdefghijkl"}})
+    PRUEFE(!strcmp(tippe(tasten), soll), "'%s' statt '%s'", tippe(tasten), soll);
+
+  // Jede Taste muss einen Namen ergeben, der sich speichern und wieder lesen laesst
+  bool da[128] = {};
+  for (bool ziffern : {false, true}) {
+    for (int i = 0; i < TASTEN_ANZAHL; ++i) {
+      const char c = tastenZeichen(i, ziffern);
+      if (!c) continue;
+      da[(int)c] = true;
+      if (c == TASTE_ZURUECK || c == ' ') continue;
+      const char tasten[2] = {c, 0};
+      Aufnahme a{5, "", 0}, b;
+      strcpy(a.name, tippe(tasten));
+      char datei[32];
+      dateiname(a, datei, sizeof(datei));
+      PRUEFE(dateinameLesen(datei, b) && !strcmp(a.name, b.name), "%s", datei);
+      PRUEFE(!strchr("\\/:*?\"<>|", c), "'%c' ist in FAT32 verboten", c);
+    }
+    PRUEFE(tastenZeichen(TASTEN_ANZAHL - 1, ziffern) == TASTE_ZURUECK, "Loeschtaste");
+    PRUEFE(tastenZeichen(TASTEN_ANZAHL - 2, ziffern) == ' ', "Leertaste");
+  }
+  for (const char* c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; *c; ++c) PRUEFE(da[(int)*c], "'%c' fehlt", *c);
+}
+
+static void testListe() {
+  PRUEFE(listenAnfang(-1, 4) == 0 && listenAnfang(3, 4) == 0 && listenAnfang(4, 4) == 4, "Anfang");
+  PRUEFE(listeBlaettern(0, -1, 4, 9) == 0 && listeBlaettern(4, -1, 4, 9) == 0, "zurueck");
+  PRUEFE(listeBlaettern(4, 1, 4, 9) == 8 && listeBlaettern(8, 1, 4, 9) == 8 && listeBlaettern(0, 1, 4, 4) == 0, "vor");
+  PRUEFE(listeBlaettern(0, 1, 4, 0) == 0, "leere Liste");
+  PRUEFE(indexNachLoeschen(3, 1) == 2 && indexNachLoeschen(1, 3) == 1 && indexNachLoeschen(2, 2) == -1 &&
+         indexNachLoeschen(-1, 0) == -1, "Index nach Loeschen");
 }
 
 static void testRegler() {
@@ -197,9 +260,15 @@ static void testRegler() {
 }
 
 static void testLayout() {
-  std::vector<Feld> haupt = {F_SD, F_ZURUECK, F_INFO, F_VOR, F_TEMPO, F_LEISER, F_LAUTSTAERKE, F_LAUTER, F_REC, F_PLAY};
+  std::vector<Feld> haupt = {F_SD, F_LISTE, F_ZURUECK, F_INFO, F_VOR, F_TEMPO, F_LEISER, F_LAUTSTAERKE, F_LAUTER, F_REC, F_PLAY};
   for (int i = 0; i < FX_ANZAHL; ++i) haupt.push_back(fxFeld(i));
-  for (const auto& seite : {haupt, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
+  std::vector<Feld> liste = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_L_ZURUECK, F_L_PLAY, F_L_NAME, F_L_LOESCHEN};
+  for (int i = 0; i < LISTE_ZEILEN; ++i) liste.push_back(listenFeld(i));
+  std::vector<Feld> tastatur = {F_EINGABE, F_T_ABBRUCH, F_T_ZIFFERN, F_T_FERTIG};
+  for (int i = 0; i < TASTEN_ANZAHL; ++i) tastatur.push_back(tastenFeld(i));
+  const Feld &ja = F_LOESCHEN_JA, &weg = F_L_LOESCHEN;
+  PRUEFE(ja.x + ja.w < weg.x || weg.x + weg.w < ja.x, "Doppeltipp auf Loeschen wuerde loeschen");
+  for (const auto& seite : {haupt, liste, tastatur, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
     for (size_t i = 0; i < seite.size(); ++i) {
       const Feld& a = seite[i];
       PRUEFE(a.x >= 0 && a.y >= 0 && a.x + a.w <= BREITE && a.y + a.h <= HOEHE, "Feld %zu ragt hinaus", i);
@@ -226,6 +295,9 @@ int main() {
   testAufbereiten();
   testLautheit();
   testWav();
+  testDateinamen();
+  testTastatur();
+  testListe();
   testRegler();
   testLayout();
   printf("%d Pruefungen, %d Fehler\n", geprueft, fehler);

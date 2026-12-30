@@ -40,7 +40,7 @@ class Speicher {
   float groesseGB = 0;
   int takt = -1;                  // gewaehlte Stufe aus TAKT_HZ
   bool formatFehler = false;      // letztes Formatieren ist gescheitert
-  std::vector<uint16_t> nummern;  // vorhandene Aufnahmen, aufsteigend
+  std::vector<Aufnahme> aufnahmen;  // auf der Karte, nach Nummer sortiert
 
   SdDiagnose diag;
 
@@ -51,13 +51,13 @@ class Speicher {
     groesseGB = 0;
     takt = -1;
     formatFehler = false;
-    nummern.clear();
+    aufnahmen.clear();
     SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
     untersuche();
     if (diag.cmd0 != 1) status = SdStatus::KEINE_KARTE;
     else if (diag.start != 0) status = SdStatus::STARTFEHLER;
     else status = einrichten();
-    SD_LOG("[SD] Status %d, %.1f GB, %u Aufnahmen, Takt %s MHz\n", (int)status, groesseGB, (unsigned)nummern.size(),
+    SD_LOG("[SD] Status %d, %.1f GB, %u Aufnahmen, Takt %s MHz\n", (int)status, groesseGB, (unsigned)aufnahmen.size(),
            takt < 0 ? "-" : TAKT_NAME[takt]);
     return status;
   }
@@ -83,11 +83,13 @@ class Speicher {
     return status;
   }
 
-  bool speichern(const int16_t* d, size_t n, uint16_t& nummer) {
-    if (!ok() || (!nummern.empty() && nummern.back() >= MAX_NUMMER)) return false;
-    nummer = nummern.empty() ? 1 : nummern.back() + 1;
-    char pfad[32];
-    pfadFuer(nummer, pfad, sizeof(pfad));
+  bool speichern(const int16_t* d, size_t n) {
+    if (!ok() || (!aufnahmen.empty() && aufnahmen.back().nummer >= MAX_NUMMER)) return false;
+    Aufnahme a;
+    a.nummer = aufnahmen.empty() ? 1 : aufnahmen.back().nummer + 1;
+    a.bytes = WAV_KOPF + n * 2;
+    char pfad[PFAD_LAENGE];
+    pfadFuer(a, pfad);
     File f = SD.open(pfad, FILE_WRITE);
     if (!f) { status = SdStatus::SCHREIBFEHLER; return false; }
     uint8_t kopf[WAV_KOPF];
@@ -102,13 +104,33 @@ class Speicher {
     }
     f.close();
     if (!gut) { SD.remove(pfad); status = SdStatus::SCHREIBFEHLER; return false; }
-    nummern.push_back(nummer);
+    aufnahmen.push_back(a);
     return true;
   }
 
-  size_t laden(uint16_t nummer, int16_t* d, size_t max) {
-    char pfad[32];
-    pfadFuer(nummer, pfad, sizeof(pfad));
+  bool loeschen(int index) {
+    char pfad[PFAD_LAENGE];
+    pfadFuer(aufnahmen[index], pfad);
+    if (!SD.remove(pfad)) return false;
+    aufnahmen.erase(aufnahmen.begin() + index);
+    return true;
+  }
+
+  // Leerer Name: die Aufnahme heisst wieder nur nach ihrer Nummer
+  bool umbenennen(int index, const char* name) {
+    Aufnahme neu = aufnahmen[index];
+    snprintf(neu.name, sizeof(neu.name), "%s", name);
+    char alt[PFAD_LAENGE], ziel[PFAD_LAENGE];
+    pfadFuer(aufnahmen[index], alt);
+    pfadFuer(neu, ziel);
+    if (strcmp(alt, ziel) && !SD.rename(alt, ziel)) return false;
+    aufnahmen[index] = neu;
+    return true;
+  }
+
+  size_t laden(int index, int16_t* d, size_t max) {
+    char pfad[PFAD_LAENGE];
+    pfadFuer(aufnahmen[index], pfad);
     File f = SD.open(pfad, FILE_READ);
     if (!f) return 0;
     uint8_t kopf[WAV_KOPF];
@@ -127,9 +149,10 @@ class Speicher {
   }
 
  private:
-  static void pfadFuer(uint16_t nr, char* s, size_t len) {
-    int n = snprintf(s, len, "%s/", ORDNER);
-    dateiname(nr, s + n, len - n);
+  static constexpr size_t PFAD_LAENGE = 40;
+  static void pfadFuer(const Aufnahme& a, char (&s)[PFAD_LAENGE]) {
+    int n = snprintf(s, sizeof(s), "%s/", ORDNER);
+    dateiname(a, s + n, sizeof(s) - n);
   }
 
   // Schickt einen Befehl und liefert die erste Antwort (FF = keine). CS bleibt an.
@@ -289,11 +312,15 @@ class Speicher {
     if (!ordner) return;
     while (File f = ordner.openNextFile()) {
       const char* name = strrchr(f.name(), '/');
-      uint16_t nr = nummerAusDateiname(name ? name + 1 : f.name());
-      if (nr && !f.isDirectory()) nummern.push_back(nr);
+      Aufnahme a;
+      if (!f.isDirectory() && dateinameLesen(name ? name + 1 : f.name(), a)) {
+        a.bytes = f.size();
+        aufnahmen.push_back(a);
+      }
       f.close();
     }
-    std::sort(nummern.begin(), nummern.end());
+    std::sort(aufnahmen.begin(), aufnahmen.end(),
+              [](const Aufnahme& a, const Aufnahme& b) { return a.nummer < b.nummer; });
   }
 };
 
