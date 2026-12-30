@@ -91,7 +91,8 @@ static void stoppe() {
 }
 
 static void starteAbspielen() {
-  if (!m.audioLen) { meldung("Erst etwas aufnehmen"); return; }
+  if (!m.audioLen) ladeDaten();  // nach einem Lesefehler noch einmal versuchen
+  if (!m.audioLen) { meldung(m.auswahl < 0 ? "Erst etwas aufnehmen" : "Datei nicht lesbar"); return; }
   player.start(audio, m.audioLen);
   lautheit.start();
   playFertig = false;
@@ -248,7 +249,7 @@ static void sdSeiteTippen(int x, int y) {
 // ---------- Seite mit den Aufnahmen ----------
 
 static void oeffneListe() {
-  if (!sd.listeOffen()) { meldung("Keine SD-Karte"); return; }
+  if (!sd.listeOffen()) { meldung(sd.status == SdStatus::KEINE_KARTE ? "Keine SD-Karte" : "SD-Karte pruefen"); return; }
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
   m.markiert = m.auswahl;
   m.listeAb = listenAnfang(m.markiert, LISTE_ZEILEN);
@@ -302,21 +303,22 @@ static void listePlay() {
 static void loescheMarkierte() {
   const int weg = m.markiert;
   m.loeschFrage = false;
-  bool gut = sd.loeschen(weg), nachgespeichert = false;
+  const bool gut = sd.loeschen(weg);
+  const char* text = gut ? nullptr : "Loeschen klappt nicht";
   if (gut) {
     if (m.auswahl == weg) m.audioLen = 0;
     m.auswahl = indexNachLoeschen(m.auswahl, weg);
     m.markiert = std::min(weg, (int)sd.aufnahmen.size() - 1);
     if (holeUngesicherte()) {  // jetzt ist vielleicht Platz fuer sie
       anzeige.hinweis("Einen Moment...");
-      nachgespeichert = sd.speichern(audio, m.audioLen);
-      if (nachgespeichert) m.markiert = m.auswahl = (int)sd.aufnahmen.size() - 1;
+      const bool gesichert = sd.speichern(audio, m.audioLen);
+      if (gesichert) m.markiert = m.auswahl = (int)sd.aufnahmen.size() - 1;
+      text = gesichert ? "Neue Aufnahme gesichert" : "Noch zu wenig Platz";
     }
     m.listeAb = listenAnfang(m.markiert, LISTE_ZEILEN);
   }
   zeigeSeite(Seite::LISTE);
-  if (!gut) meldung("Loeschen klappt nicht");
-  else if (nachgespeichert) meldung("Neue Aufnahme gesichert");
+  if (text) meldung(text);
 }
 
 static void listeTippen(int x, int y) {

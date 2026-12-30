@@ -87,7 +87,7 @@ class Anzeige {
   void info() {
     char s[64];
     if (_m.audioLen == 0) {
-      infoText("Noch keine Aufnahme", C_GRAU);
+      infoText(_m.auswahl < 0 ? "Noch keine Aufnahme" : "Datei nicht lesbar", C_GRAU);
     } else {
       float sek = (float)_m.audioLen / RATE;
       if (_m.auswahl >= 0) {

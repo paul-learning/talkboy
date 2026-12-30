@@ -121,7 +121,7 @@ class Speicher {
     pfadFuer(aufnahmen[index], pfad);
     if (!SD.remove(pfad)) return false;
     aufnahmen.erase(aufnahmen.begin() + index);
-    status = SdStatus::OK;  // Loeschen ging, also ist die Karte beschreibbar und hat wieder Platz
+    if (!ok() && schreibtest()) status = SdStatus::OK;  // war die Karte nur voll, geht es jetzt wieder
     return true;
   }
 
