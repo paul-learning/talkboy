@@ -1,4 +1,4 @@
-// Talkboy, Testversion 6 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
+// Talkboy, Testversion 7 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
 //
 // Diese Datei steuert den Ablauf. Der Rest ist aufgeteilt:
 //   modell.h    Zustand            regler.h    Rechenregeln der Bedienung
@@ -7,12 +7,15 @@
 //   effekte.h   Klangeffekte       lautheit.h  lauterer Klang
 //   tastatur.h  Eingabe von Text    netz.h      WLAN und Updates
 //   wlan.h      gefundene WLANs     version.h   Versionen vergleichen
+//   bluetooth.h Lautsprecher        geraete.h   gefundene Bluetooth-Geraete
+//   umrechnen.h Ton fuer Bluetooth
 //   zeichen.h   Umlaute in Namen  schrift.h   Schrift mit Umlauten
 #include <Arduino.h>
 #include <SPI.h>
 #include <SD.h>
 #include <M5Unified.h>
 #include "anzeige.h"
+#include "bluetooth.h"
 #include "effekte.h"
 #include "lautheit.h"
 #include "layout.h"
@@ -22,12 +25,13 @@
 #include "speicher.h"
 #include "tastatur.h"
 
-static constexpr const char* VERSION = "Test 6";
+static constexpr const char* VERSION = "Test 7";
 static constexpr size_t MAX_SEKUNDEN = 60;
 static constexpr size_t MAX_N = RATE * MAX_SEKUNDEN;
 static constexpr size_t MIN_N = RATE * 4 / 10;  // kuerzer gilt als "nur angetippt"
 static constexpr size_t REC_BLOCK = 512;
 static constexpr size_t PLAY_BLOCK = 768;
+static_assert(PLAY_BLOCK <= Bluetooth::TON_BLOCK, "Block passt nicht");
 
 // TLS braucht mehr Stapel als die ueblichen 8 KB
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
@@ -37,7 +41,8 @@ extern "C" bool verifyRollbackLater() { return true; }
 static Modell m;
 static Speicher sd;
 static Netz netz;
-static Anzeige anzeige(m, sd, netz, VERSION);
+static Bluetooth bt;
+static Anzeige anzeige(m, sd, netz, bt, VERSION);
 static Abspieler player;
 static Lautheit lautheit;
 
@@ -79,6 +84,7 @@ static void setzeTempo(int x) {
 static void aendereLautstaerke(int schritt) {
   m.lautstaerke = lauter(m.lautstaerke, schritt);
   M5.Speaker.setVolume(lautsprecherWert(m.lautstaerke));
+  bt.lautstaerke(bluetoothPegel(m.lautstaerke));
   if (m.seite == Seite::HAUPT) anzeige.lautstaerke();
 }
 
@@ -94,7 +100,8 @@ static void ladeAuswahl() {
 }
 
 static void stoppe() {
-  M5.Speaker.stop();
+  if (m.ueberBluetooth) bt.tonStopp();
+  else M5.Speaker.stop();
   m.zustand = Zustand::BEREIT;
   anzeige.abspielStand();
 }
@@ -103,21 +110,35 @@ static void starteAbspielen() {
   if (!m.audioLen) ladeDaten();  // nach einem Lesefehler noch einmal versuchen
   if (!m.audioLen) { meldung(m.auswahl < 0 ? "Erst etwas aufnehmen" : "Datei nicht lesbar"); return; }
   player.start(audio, m.audioLen);
+  m.ueberBluetooth = bt.verbunden();
+  if (m.ueberBluetooth) bt.tonStart();
   lautheit.start();
   playFertig = false;
   m.zustand = Zustand::ABSPIELEN;
   anzeige.abspielStand();
 }
 
+// Der Bluetooth-Lautsprecher bekommt den Ton ohne die Anhebung fuer den kleinen eingebauten
+static bool sendeBluetooth() {
+  if (!bt.verbunden()) { stoppe(); meldung("Lautsprecher getrennt"); return false; }
+  if (bt.haengt()) { stoppe(); meldung("Lautsprecher antwortet nicht"); return false; }
+  while (!playFertig && bt.platzFuer(PLAY_BLOCK)) {
+    if (player.fuelle(playBuf[0], PLAY_BLOCK)) bt.schreibe(playBuf[0], PLAY_BLOCK);
+    else playFertig = true;
+  }
+  return true;
+}
+
 static void abspielenLaufend() {
-  while (!playFertig && M5.Speaker.isPlaying(0) < 2) {
+  if (m.ueberBluetooth && !sendeBluetooth()) return;
+  while (!m.ueberBluetooth && !playFertig && M5.Speaker.isPlaying(0) < 2) {
     int16_t* b = playBuf[playIdx];
     if (!player.fuelle(b, PLAY_BLOCK)) { playFertig = true; break; }
     lautheit.verarbeiteBlock(b, PLAY_BLOCK);
     M5.Speaker.playRaw(b, PLAY_BLOCK, RATE, false, 1, 0);
     playIdx = (playIdx + 1) % 3;
   }
-  if (playFertig && !M5.Speaker.isPlaying(0)) { stoppe(); return; }
+  if (playFertig && (m.ueberBluetooth ? bt.allesGespielt() : !M5.Speaker.isPlaying(0))) { stoppe(); return; }
   if (millis() >= naechsteAnzeige) {
     naechsteAnzeige = millis() + 100;
     if (!meldungBis || m.seite != Seite::HAUPT) anzeige.abspielFortschritt((float)player.position() / m.audioLen);
@@ -138,6 +159,7 @@ static void blaettere(int schritt) {
 
 static void starteAufnahme() {
   // Mikrofon und Lautsprecher teilen sich im Core2 eine Leitung, nur eins darf laufen
+  if (m.ueberBluetooth) bt.tonStopp();  // sonst waere der Rest der Wiedergabe mit auf der Aufnahme
   M5.Speaker.stop();
   M5.Speaker.end();
   if (!M5.Mic.begin()) {
@@ -401,8 +423,15 @@ static void oeffneEinstellungen() {
   zeigeSeite(Seite::EINSTELLUNGEN);
 }
 
+// WLAN und Bluetooth sind nie gleichzeitig an, siehe bluetooth.h
+static void beendeWlan() {
+  netz.aus();
+  bt.start();
+}
+
 static void sucheWlan() {
   anzeige.hinweis("Suche WLAN...");
+  bt.aus();
   const bool gut = netz.suchen();
   m.wlanAb = 0;
   zeigeSeite(Seite::WLAN);
@@ -413,7 +442,7 @@ static void richteWlanEin() {
   anzeige.hinweis("Verbinde...");
   const bool offen = netz.netze[m.wlanWahl].offen;
   if (netz.einrichten(netz.netze[m.wlanWahl].name, offen ? "" : m.passwort)) {
-    netz.aus();
+    beendeWlan();
     m.passwort[0] = 0;
     zeigeSeite(Seite::EINSTELLUNGEN);
     meldung("WLAN eingerichtet");
@@ -424,7 +453,7 @@ static void richteWlanEin() {
 }
 
 static void wlanTippen(int x, int y) {
-  if (F_W_ZURUECK.trifft(x, y)) { netz.aus(); zeigeSeite(Seite::EINSTELLUNGEN); return; }
+  if (F_W_ZURUECK.trifft(x, y)) { beendeWlan(); zeigeSeite(Seite::EINSTELLUNGEN); return; }
   if (F_W_SUCHEN.trifft(x, y)) { sucheWlan(); return; }
   if (F_W_VERGESSEN.trifft(x, y)) {
     if (!netz.name[0]) return;
@@ -472,6 +501,7 @@ static void passwortTippen(int x, int y) {
 
 static void sucheUpdate() {
   anzeige.hinweis("Suche Update...");
+  bt.aus();
   m.neuerTag[0] = 0;
   if (!netz.verbinden() || !netz.neuesterTag(m.neuerTag)) {
     m.update = UpdateStand::FEHLER;
@@ -498,13 +528,67 @@ static void installiereUpdate() {
 }
 
 static void updateTippen(int x, int y) {
-  if (F_SD_LINKS.trifft(x, y)) { netz.aus(); zeigeSeite(Seite::EINSTELLUNGEN); }
+  if (F_SD_LINKS.trifft(x, y)) { beendeWlan(); zeigeSeite(Seite::EINSTELLUNGEN); }
   else if (F_SD_RECHTS.trifft(x, y) && m.update != UpdateStand::VORAUS) m.update == UpdateStand::FEHLER ? sucheUpdate() : installiereUpdate();
+}
+
+static void sucheBluetooth() {
+  anzeige.hinweis("Suche Lautsprecher...");
+  const bool gut = bt.suchen();
+  m.btAb = 0;
+  zeigeSeite(Seite::BLUETOOTH);
+  if (!gut) meldung(bt.fehler);
+}
+
+static void waehleLautsprecher(int index) {
+  const BtGeraet g = bt.geraete[index];
+  const bool trennen = bt.verbunden() && g.adresse == bt.gemerkt().adresse;
+  anzeige.hinweis(trennen ? "Trenne..." : "Verbinde...");
+  if (trennen) bt.trennen();
+  const bool gut = trennen || bt.verbinden(g);
+  m.btAb = 0;
+  zeigeSeite(Seite::BLUETOOTH);
+  meldung(trennen ? "Getrennt" : gut ? "Verbunden" : bt.fehler);
+}
+
+static void bluetoothTippen(int x, int y) {
+  if (F_W_ZURUECK.trifft(x, y)) {
+    if (!bt.verbunden()) bt.start();  // schaltet es aus, wenn kein Lautsprecher gewuenscht ist
+    zeigeSeite(Seite::EINSTELLUNGEN);
+    return;
+  }
+  if (F_W_SUCHEN.trifft(x, y)) { sucheBluetooth(); return; }
+  if (F_W_VERGESSEN.trifft(x, y)) {
+    if (!bt.gibtEs()) return;
+    anzeige.hinweis("Einen Moment...");
+    bt.vergessen();
+    m.btAb = 0;
+    zeigeSeite(Seite::BLUETOOTH);
+    meldung("Lautsprecher vergessen");
+    return;
+  }
+  const int anzahl = (int)bt.geraete.size();
+  const int schritt = F_HOCH.trifft(x, y) ? -1 : F_RUNTER.trifft(x, y) ? 1 : 0;
+  if (schritt) {
+    const int neu = listeBlaettern(m.btAb, schritt, LISTE_ZEILEN, anzahl);
+    if (neu != m.btAb) { m.btAb = neu; zeigeSeite(Seite::BLUETOOTH); }
+    return;
+  }
+  for (int i = 0; i < LISTE_ZEILEN; ++i) {
+    if (listenFeld(i).trifft(x, y) && m.btAb + i < anzahl) { waehleLautsprecher(m.btAb + i); return; }
+  }
+}
+
+static void oeffneBluetooth() {
+  if (!bt.gibtEs()) { sucheBluetooth(); return; }
+  m.btAb = 0;
+  zeigeSeite(Seite::BLUETOOTH);
 }
 
 static void einstellungenTippen(int x, int y) {
   if (F_E_ZURUECK.trifft(x, y)) zeigeSeite(Seite::HAUPT);
   else if (F_E_WLAN.trifft(x, y)) sucheWlan();
+  else if (F_E_BLUETOOTH.trifft(x, y)) oeffneBluetooth();
   else if (F_E_UPDATE.trifft(x, y)) netz.name[0] ? sucheUpdate() : meldung("Erst WLAN einrichten");
 }
 
@@ -540,6 +624,7 @@ static void tippen(int x, int y) {
     case Seite::WLAN: wlanTippen(x, y); break;
     case Seite::PASSWORT: passwortTippen(x, y); break;
     case Seite::UPDATE: updateTippen(x, y); break;
+    case Seite::BLUETOOTH: bluetoothTippen(x, y); break;
   }
 }
 
@@ -551,6 +636,13 @@ static void kreise() {
 }
 
 // ---------- Start und Hauptschleife ----------
+
+// Sonst koennte ein Fehler beim Verbinden den Talkboy immer wieder neu starten lassen
+static bool startetNachAbsturz() {
+  const esp_reset_reason_t grund = esp_reset_reason();
+  return grund == ESP_RST_PANIC || grund == ESP_RST_INT_WDT || grund == ESP_RST_TASK_WDT || grund == ESP_RST_WDT ||
+         grund == ESP_RST_BROWNOUT;
+}
 
 void setup() {
   sdNeustarten();
@@ -567,7 +659,7 @@ void setup() {
 
   audio = (int16_t*)heap_caps_malloc(MAX_N * sizeof(int16_t), MALLOC_CAP_SPIRAM);
   aufnahme = (int16_t*)heap_caps_malloc(MAX_N * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-  if (!audio || !aufnahme) {
+  if (!audio || !aufnahme || !bt.laden()) {
     anzeige.hinweis("Fehler: PSRAM fehlt");
     Serial.println("[FEHLER] kein PSRAM");
     while (true) delay(1000);
@@ -584,6 +676,9 @@ void setup() {
     anzeige.hinweis("Update installiert");
     delay(1500);
   }
+  bt.lautstaerke(bluetoothPegel(m.lautstaerke));
+  if (startetNachAbsturz()) Serial.println("[BT] bleibt nach einem Absturz aus");
+  else bt.start();
   zeigeSeite(sd.ok() ? Seite::HAUPT : Seite::SD);
 }
 
@@ -596,6 +691,13 @@ void loop() {
     aufnahmeLaufend(beruehrt);
     delay(2);
     return;
+  }
+
+  bt.laufend();
+  static bool btVerbunden = false;
+  if (bt.verbunden() != btVerbunden) {
+    btVerbunden = !btVerbunden;
+    anzeige.bluetoothStand();
   }
 
   if (t.wasPressed() && t.y < HOEHE) tippen(t.x, t.y);

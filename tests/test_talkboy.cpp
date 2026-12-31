@@ -7,10 +7,12 @@
 #include <utility>
 #include <vector>
 #include "../talkboy/effekte.h"
+#include "../talkboy/geraete.h"
 #include "../talkboy/lautheit.h"
 #include "../talkboy/layout.h"
 #include "../talkboy/regler.h"
 #include "../talkboy/tastatur.h"
+#include "../talkboy/umrechnen.h"
 #include "../talkboy/version.h"
 #include "../talkboy/wav.h"
 #include "../talkboy/wlan.h"
@@ -324,6 +326,104 @@ static void testWlan() {
   PRUEFE(signalBalken(-40) == 4 && signalBalken(-75) == 2 && signalBalken(-95) == 1, "Balken");
 }
 
+static void testGeraete() {
+  auto geraet = [](uint8_t nr, const char* name, int signal) {
+    BtGeraet g;
+    g.adresse = {0xA0, 0, 0, 0, 0, nr};
+    geraetBenennen(g, name, strlen(name));
+    g.signal = signal;
+    return g;
+  };
+  // Klassen echter Geraete: Lautsprecher, Kopfhoerer, Handy, Laptop, Tastatur
+  PRUEFE(istAudioGeraet(0x240414) && istAudioGeraet(0x240418), "Audio");
+  PRUEFE(!istAudioGeraet(0x5A020C) && !istAudioGeraet(0x2A010C) && !istAudioGeraet(0x002540), "kein Audio");
+
+  const std::vector<BtGeraet> gefunden = {geraet(1, "Leise", -80), geraet(2, "", -50), geraet(3, "Box", -70)};
+  std::vector<BtGeraet> l = gefunden;
+  geraeteOrdnen(l, nullptr);
+  PRUEFE(l.size() == 3 && l[0].adresse[5] == 2 && l[1].adresse[5] == 3 && l[2].adresse[5] == 1, "nach Signal");
+  l = gefunden;
+  BtGeraet gemerkt = geraet(1, "Alt", 0);
+  geraeteOrdnen(l, &gemerkt);
+  PRUEFE(l.size() == 3 && l[0].adresse[5] == 1 && !strcmp(l[0].name, "Leise") && l[0].signal == -80, "gemerktes oben");
+  gemerkt = geraet(2, "Kueche", 0);
+  geraeteOrdnen(l, &gemerkt);
+  PRUEFE(l.size() == 3 && !strcmp(l[0].name, "Kueche"), "gemerkter Name ersetzt fehlenden");
+  gemerkt = geraet(9, "Aus", 0);
+  geraeteOrdnen(l, &gemerkt);
+  PRUEFE(l.size() == 4 && !strcmp(l[0].name, "Aus"), "gemerktes fehlt in der Suche");
+  PRUEFE(geraetFinden(l, gemerkt.adresse) == &l[0] && !geraetFinden(l, geraet(7, "", 0).adresse), "finden");
+
+  char s[SSID_LAENGE + 1];
+  geraetTitel(geraet(2, "", 0), s);
+  PRUEFE(!strcmp(s, "A0:00:00:00:00:02"), "%s", s);
+  geraetTitel(geraet(2, "JBL Caf\xC3\xA9 mit einem viel zu langen Namen", 0), s);
+  PRUEFE(!strncmp(s, "JBL Caf? mit", 12) && strlen(s) < SSID_LAENGE, "%s", s);
+}
+
+static void testUmrechner() {
+  // In ungleichen Bloecken muss dasselbe herauskommen wie am Stueck
+  const Ton ein = summton(1000, 1, 0.5f);
+  auto rechne = [&](std::initializer_list<size_t> bloecke) {
+    Umrechner u;
+    Ton aus;
+    size_t i = 0;
+    while (i < ein.size()) {
+      for (size_t n : bloecke) {
+        n = std::min(n, ein.size() - i);
+        Ton b(Umrechner::maximum(n));
+        const size_t m = u.rechne(ein.data() + i, n, b.data());
+        PRUEFE(m <= b.size(), "%zu Werte aus %zu", m, n);
+        aus.insert(aus.end(), b.begin(), b.begin() + m);
+        i += n;
+      }
+    }
+    return aus;
+  };
+  const Ton aus = rechne({ein.size()});
+  PRUEFE(aus.size() == (size_t)BT_RATE, "%zu Werte in einer Sekunde", aus.size());
+  PRUEFE(aus == rechne({768}) && aus == rechne({1, 7, 768, 100}), "Bloecke");
+
+  // Der Ton bleibt derselbe: mit einem idealen Sinus vergleichen
+  double a = 0, b = 0, e = 0;
+  const size_t ab = 1000, n = BT_RATE / 2;
+  for (size_t i = ab; i < ab + n; ++i) {
+    const double w = 2 * M_PI * 1000 * i / BT_RATE;
+    a += aus[i] * sin(w); b += aus[i] * cos(w); e += (double)aus[i] * aus[i];
+  }
+  const double ton = 2 * (a * a + b * b) / n;
+  PRUEFE(sqrt(fabs(e - ton) / ton) < 0.01, "Fehler %.2f %%", 100 * sqrt(fabs(e - ton) / ton));
+  PRUEFE(fabs(sqrt(2 * ton / n) / 32767 - 0.5) < 0.01, "Pegel %.3f", sqrt(2 * ton / n) / 32767);
+
+  // Voll ausgesteuertes Rechteck: die Kurve schwingt ueber und darf nicht umschlagen
+  Ton eckig(400), raus(Umrechner::maximum(400));
+  for (size_t i = 0; i < eckig.size(); ++i) eckig[i] = i / 8 % 2 ? 32767 : -32768;
+  Umrechner u;
+  raus.resize(u.rechne(eckig.data(), eckig.size(), raus.data()));
+  int sprung = 0;
+  for (size_t i = 30; i + 1 < raus.size(); ++i) sprung += abs(raus[i + 1] - raus[i]) > 50000;
+  PRUEFE(!sprung, "%d Spruenge", sprung);
+}
+
+static void testTonpuffer() {
+  int16_t speicher[100], d[100], aus[100];
+  Tonpuffer p;
+  p.einrichten(speicher, 100);
+  int16_t rein = 0, raus = 0;
+  bool gleich = true;
+  for (int runde = 0; runde < 50; ++runde) {  // laeuft dabei oft ueber das Ende
+    const size_t n = 10 + runde % 40;
+    for (size_t i = 0; i < n; ++i) d[i] = rein + i;
+    if (p.schreibe(d, n)) rein += n;
+    const size_t m = p.lies(aus, 30);
+    for (size_t i = 0; i < m; ++i) gleich &= aus[i] == raus++;
+  }
+  PRUEFE(gleich, "Reihenfolge");
+  p.leeren();
+  PRUEFE(p.leer() && p.frei() == 100 && !p.lies(aus, 10), "leer");
+  PRUEFE(!p.schreibe(d, 101) && p.leer() && p.schreibe(d, 100) && !p.frei() && !p.schreibe(d, 1), "voll");
+}
+
 static void testVersion() {
   char tag[TAG_LAENGE + 1], v[TAG_LAENGE + 1];
   PRUEFE(tagAusAdresse("https://github.com/paul-learning/talkboy/releases/tag/test-5", tag) && !strcmp(tag, "test-5"), "Tag");
@@ -353,6 +453,7 @@ static void testRegler() {
   for (float a : {0.0f, 0.2f, 0.8f, 1.0f}) PRUEFE(fabsf(anteilAusTempo(tempoAusAnteil(a)) - a) < 0.001f, "%.1f", a);
   PRUEFE(lauter(LAUTSTAERKE_MAX, 1) == LAUTSTAERKE_MAX && lauter(0, -1) == 0 && lauter(5, 1) == 6, "Grenzen");
   PRUEFE(lautsprecherWert(0) == 0 && lautsprecherWert(LAUTSTAERKE_MAX) == 255, "Lautsprecherwert");
+  PRUEFE(bluetoothPegel(0) == 0 && bluetoothPegel(LAUTSTAERKE_MAX) == 1 && bluetoothPegel(5) == 0.25f, "Bluetooth-Pegel");
   Effekt e = FX_NORMAL;
   for (int i = 0; i < FX_ANZAHL; ++i) {
     PRUEFE(e == i, "Reihenfolge");
@@ -370,7 +471,7 @@ static void testLayout() {
   std::vector<Feld> tastatur = {F_EINGABE, F_T_ABBRUCH, F_T_BUCHSTABEN, F_T_ZEICHEN, F_T_FERTIG}, passwort = tastatur;
   for (int i = 0; i < NAME_TASTEN; ++i) tastatur.push_back(tastenFeld(i, NAME_SPALTEN));
   for (int i = 0; i < TASTEN_ANZAHL; ++i) passwort.push_back(tastenFeld(i, TASTEN_SPALTEN));
-  std::vector<Feld> einstellungen = {F_LISTE_KOPF, F_E_WLAN, F_E_UPDATE, F_E_ZURUECK};
+  std::vector<Feld> einstellungen = {F_LISTE_KOPF, F_E_WLAN, F_E_BLUETOOTH, F_E_UPDATE, F_E_ZURUECK};
   const Feld &ja = F_LOESCHEN_JA, &weg = F_L_LOESCHEN;
   PRUEFE(ja.x + ja.w < weg.x || weg.x + weg.w < ja.x, "Doppeltipp auf Loeschen wuerde loeschen");
   for (const auto& seite : {haupt, liste, tastatur, wlan, passwort, einstellungen, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
@@ -404,6 +505,9 @@ int main() {
   testTastatur();
   testPasswort();
   testWlan();
+  testGeraete();
+  testUmrechner();
+  testTonpuffer();
   testVersion();
   testListe();
   testRegler();

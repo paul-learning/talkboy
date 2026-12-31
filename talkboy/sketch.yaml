@@ -8,4 +8,5 @@ profiles:
     libraries:
       - M5GFX (0.3.2)
       - M5Unified (0.3.2)
+      - dir: ../bibliotheken/MehrPlatz
 default_profile: core2

@@ -8,7 +8,7 @@
 #include "wav.h"
 
 enum class Zustand : uint8_t { BEREIT, AUFNAHME, ABSPIELEN };
-enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR, EINSTELLUNGEN, WLAN, PASSWORT, UPDATE };
+enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR, EINSTELLUNGEN, WLAN, PASSWORT, UPDATE, BLUETOOTH };
 enum class UpdateStand : uint8_t { AKTUELL, NEU, VORAUS, FEHLER };  // VORAUS: neuer als GitHub
 
 struct Modell {
@@ -19,6 +19,7 @@ struct Modell {
   Effekt effekt = FX_NORMAL;
   float tempo = 1.0f;
   int lautstaerke = 8;       // 0..LAUTSTAERKE_MAX
+  bool ueberBluetooth = false;  // die laufende Wiedergabe geht an den Bluetooth-Lautsprecher
   bool formatFrage = false;  // SD-Seite wartet auf die Bestaetigung zum Formatieren
 
   // Seite mit den Aufnahmen
@@ -30,6 +31,7 @@ struct Modell {
   // Einstellungen
   int wlanAb = 0;            // erste sichtbare Zeile der WLAN-Liste
   int wlanWahl = -1;         // angetipptes WLAN, Index in Netz::netze
+  int btAb = 0;              // erste sichtbare Zeile der Bluetooth-Liste
   char passwort[PASSWORT_MAX + 1] = "";
   Ebene ebene = Ebene::KLEIN;  // was die Passwort-Tastatur gerade zeigt
   UpdateStand update = UpdateStand::AKTUELL;
