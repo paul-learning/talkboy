@@ -64,11 +64,12 @@ static constexpr Feld F_P_ZEICHEN{162, 190, 75, 46};
 static constexpr Feld F_P_FERTIG{241, 190, 75, 46};
 
 // Einstellungen
-static constexpr Feld F_E_WLAN{192, 48, 124, 50};
-static constexpr Feld F_E_UPDATE{192, 114, 124, 50};
+static constexpr Feld F_E_WLAN{192, 34, 124, 46};
+static constexpr Feld F_E_BLUETOOTH{192, 86, 124, 46};
+static constexpr Feld F_E_UPDATE{192, 138, 124, 46};
 static constexpr Feld F_E_ZURUECK = F_SD_LINKS;
 
-// WLAN-Auswahl: Liste wie bei den Aufnahmen
+// Auswahl von WLAN und Bluetooth: Liste wie bei den Aufnahmen
 static constexpr Feld F_W_ZURUECK{4, 188, 100, 48};
 static constexpr Feld F_W_SUCHEN{110, 188, 100, 48};
 static constexpr Feld F_W_VERGESSEN{216, 188, 100, 48};

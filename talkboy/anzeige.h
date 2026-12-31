@@ -2,6 +2,7 @@
 // Texte ohne Umlaute, weil die eingebauten Schriften keine haben.
 #pragma once
 #include <M5Unified.h>
+#include "bluetooth.h"
 #include "layout.h"
 #include "modell.h"
 #include "netz.h"
@@ -16,12 +17,12 @@ static constexpr uint16_t farbe(uint32_t rgb) {
 }
 static constexpr uint16_t C_BG = farbe(0x14171C), C_FELD = farbe(0x2A3038), C_TEXT = farbe(0xF2F4F7),
                           C_GRAU = farbe(0x9AA4B2), C_ROT = farbe(0xD92D35), C_ROTHELL = farbe(0xFF6B70),
-                          C_GRUEN = farbe(0x1E9E54), C_GELB = farbe(0xFFC83D);
+                          C_GRUEN = farbe(0x1E9E54), C_GELB = farbe(0xFFC83D), C_BLAU = farbe(0x5AA9FF);
 
 class Anzeige {
  public:
-  Anzeige(const Modell& modell, const Speicher& speicher, const Netz& netz, const char* version)
-      : _m(modell), _sd(speicher), _netz(netz), _version(version) {}
+  Anzeige(const Modell& modell, const Speicher& speicher, const Netz& netz, const Bluetooth& bt, const char* version)
+      : _m(modell), _sd(speicher), _netz(netz), _bt(bt), _version(version) {}
 
   void startbild() {
     M5.Display.fillScreen(C_BG);
@@ -46,6 +47,7 @@ class Anzeige {
       case Seite::WLAN: wlanSeite(); break;
       case Seite::PASSWORT: passwortSeite(); break;
       case Seite::UPDATE: updateSeite(); break;
+      case Seite::BLUETOOTH: bluetoothSeite(); break;
     }
   }
 
@@ -55,7 +57,15 @@ class Anzeige {
     else if (_m.seite == Seite::LISTE && !_m.loeschFrage) listenKopf(s);
     else if (_m.seite == Seite::EINSTELLUNGEN) einstellungenKopf(s);
     else if (_m.seite == Seite::WLAN) wlanKopf(s);
+    else if (_m.seite == Seite::BLUETOOTH) bluetoothKopf(s);
     else if (_m.seite == Seite::PASSWORT) s ? knopf(F_EINGABE, s, C_BG, C_GELB, &fonts::DejaVu18) : passwort();
+  }
+
+  // Lautsprecher verbunden oder getrennt
+  void bluetoothStand() {
+    if (_m.seite == Seite::HAUPT) lautstaerke();
+    else if (_m.seite == Seite::EINSTELLUNGEN) bluetoothZustand();
+    else if (_m.seite == Seite::BLUETOOTH) for (int i = 0; i < LISTE_ZEILEN; ++i) bluetoothZeile(i);
   }
 
   // Nach Start und Ende des Abspielens
@@ -158,7 +168,7 @@ class Anzeige {
     knopf(F_LAUTER, "+", C_FELD, _m.lautstaerke < LAUTSTAERKE_MAX ? C_TEXT : C_BG, &fonts::DejaVu24);
     const Feld& f = F_LAUTSTAERKE;
     M5.Display.fillRect(f.x, f.y, f.w, f.h, C_BG);
-    text("Vol", f.x + f.w / 2, 137, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    text(_bt.verbunden() ? "BT" : "Vol", f.x + f.w / 2, 137, _bt.verbunden() ? C_BLAU : C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
     char s[8];
     snprintf(s, sizeof(s), "%d", _m.lautstaerke);
     text(s, f.x + f.w / 2, 156, C_TEXT, C_BG, &fonts::DejaVu12, middle_center);
@@ -333,13 +343,40 @@ class Anzeige {
     const bool da = _netz.name[0];
     char s[SSID_LAENGE + 1];
     nameAnzeigen(_netz.name, s);
-    text("WLAN", 10, 52, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
-    textBis(da ? s : "Nicht eingerichtet", 10, 80, F_E_WLAN.x - 16, C_TEXT, C_BG, da ? &fonts::DejaVu18 : &fonts::DejaVu12);
+    text("WLAN", 10, 38, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
+    textBis(da ? s : "Nicht eingerichtet", 10, 66, F_E_WLAN.x - 16, C_TEXT, C_BG, da ? &fonts::DejaVu18 : &fonts::DejaVu12);
     knopf(F_E_WLAN, da ? "Aendern" : "Einrichten", da ? C_FELD : C_GRUEN, C_TEXT, &fonts::DejaVu12);
-    text("Version", 10, 118, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
-    text(_version, 10, 146, C_TEXT, C_BG, &fonts::DejaVu18, middle_left);
+    bluetoothZustand();
+    knopf(F_E_BLUETOOTH, _bt.gibtEs() ? "Aendern" : "Verbinden", _bt.gibtEs() ? C_FELD : C_GRUEN, C_TEXT, &fonts::DejaVu12);
+    text("Version", 10, 142, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
+    text(_version, 10, 170, C_TEXT, C_BG, &fonts::DejaVu18, middle_left);
     knopf(F_E_UPDATE, "Update suchen", da ? C_GRUEN : C_FELD, da ? C_TEXT : C_GRAU, &fonts::DejaVu12);
     knopf(F_E_ZURUECK, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu18);
+  }
+
+  void bluetoothZustand() {
+    M5.Display.fillRect(0, F_E_BLUETOOTH.y, F_E_BLUETOOTH.x - 4, F_E_BLUETOOTH.h, C_BG);
+    const bool an = _bt.verbunden();
+    text(an ? "Bluetooth: verbunden" : "Bluetooth", 10, 90, an ? C_BLAU : C_GRAU, C_BG, &fonts::DejaVu12, top_left);
+    char s[SSID_LAENGE + 1];
+    geraetTitel(_bt.gemerkt(), s);
+    const bool da = _bt.gibtEs();
+    textBis(da ? s : "Kein Lautsprecher", 10, 118, F_E_BLUETOOTH.x - 16, C_TEXT, C_BG, da ? &fonts::DejaVu18 : &fonts::DejaVu12);
+  }
+
+  void bluetoothSeite() {
+    M5.Display.fillScreen(C_BG);
+    bluetoothKopf();
+    if (_bt.geraete.empty()) {
+      text("Nichts gefunden. Lautsprecher", 132, 98, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+      text("in den Koppelmodus schalten.", 132, 118, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    }
+    for (int i = 0; i < LISTE_ZEILEN; ++i) bluetoothZeile(i);
+    pfeil(F_HOCH, -1, _m.btAb > 0);
+    pfeil(F_RUNTER, 1, _m.btAb + LISTE_ZEILEN < (int)_bt.geraete.size());
+    knopf(F_W_ZURUECK, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_W_SUCHEN, "Suchen", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_W_VERGESSEN, "Vergessen", C_FELD, _bt.gibtEs() ? C_TEXT : C_BG, &fonts::DejaVu12);
   }
 
   void wlanSeite() {
@@ -424,6 +461,7 @@ class Anzeige {
   const Modell& _m;
   const Speicher& _sd;
   const Netz& _netz;
+  const Bluetooth& _bt;
   const char* _version;
 
   static void titel(const char* normal, const char* meldung) {
@@ -432,6 +470,32 @@ class Anzeige {
   }
   static void einstellungenKopf(const char* meldung = nullptr) { titel("Einstellungen", meldung); }
   static void wlanKopf(const char* meldung = nullptr) { titel("WLAN auswaehlen", meldung); }
+
+  static void bluetoothKopf(const char* meldung = nullptr) { titel("Bluetooth-Lautsprecher", meldung); }
+
+  void bluetoothZeile(int zeile) {
+    const int index = _m.btAb + zeile;
+    if (index >= (int)_bt.geraete.size()) return;
+    const BtGeraet& g = _bt.geraete[index];
+    const Feld f = listenFeld(zeile);
+    const bool gemerkt = _bt.gibtEs() && g.adresse == _bt.gemerkt().adresse, an = gemerkt && _bt.verbunden();
+    const uint16_t bg = an ? C_GELB : C_FELD, fg = an ? C_BG : C_TEXT;
+    M5.Display.fillRoundRect(f.x, f.y, f.w, f.h, 8, bg);
+    char s[SSID_LAENGE + 1];
+    geraetTitel(g, s);
+    textBis(s, f.x + 10, f.y + f.h / 2, f.x + f.w - (gemerkt ? 82 : 38), fg, bg, &fonts::DejaVu18);
+    if (gemerkt) text(an ? "verbunden" : "getrennt", f.x + f.w - 8, f.y + f.h / 2, an ? C_BG : C_GRAU, bg, &fonts::DejaVu12, middle_right);
+    else signal(f, g.signal, fg, C_BG);
+  }
+
+  // Vier Balken am rechten Rand einer Zeile
+  static void signal(const Feld& f, int dbm, uint16_t an, uint16_t aus) {
+    const int balken = signalBalken(dbm);
+    for (int i = 0; i < 4; ++i) {
+      const int h = 5 + i * 4;
+      M5.Display.fillRect(f.x + f.w - 30 + i * 6, f.y + 26 - h, 4, h, i < balken ? an : aus);
+    }
+  }
 
   void wlanZeile(int zeile) {
     const int index = _m.wlanAb + zeile;
@@ -445,11 +509,7 @@ class Anzeige {
     nameAnzeigen(n.name, s);
     textBis(s, f.x + 10, f.y + f.h / 2, f.x + f.w - (n.offen ? 78 : 38), fg, bg, &fonts::DejaVu18);
     if (n.offen) text("offen", f.x + f.w - 36, f.y + f.h / 2, an ? C_BG : C_GRAU, bg, &fonts::DejaVu12, middle_right);
-    const int balken = signalBalken(n.signal);
-    for (int i = 0; i < 4; ++i) {
-      const int h = 5 + i * 4;
-      M5.Display.fillRect(f.x + f.w - 30 + i * 6, f.y + 26 - h, 4, h, i < balken ? fg : an ? farbe(0xC79A2A) : C_BG);
-    }
+    signal(f, n.signal, fg, an ? farbe(0xC79A2A) : C_BG);
   }
 
   // Die Tasten beider Tastaturen

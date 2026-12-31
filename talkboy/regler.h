@@ -26,6 +26,12 @@ static inline int lauter(int stufe, int schritt) {
 // Wert fuer M5.Speaker.setVolume (0..255)
 static inline uint8_t lautsprecherWert(int stufe) { return (uint8_t)(stufe * 255 / LAUTSTAERKE_MAX); }
 
+// Faktor 0..1 fuer den Bluetooth-Lautsprecher, mit derselben Kurve wie bei M5.Speaker
+static inline float bluetoothPegel(int stufe) {
+  const float a = (float)stufe / LAUTSTAERKE_MAX;
+  return a * a;
+}
+
 static inline Effekt naechsterEffekt(Effekt e) { return (Effekt)((e + 1) % FX_ANZAHL); }
 
 // Erste sichtbare Zeile der Liste, damit der Eintrag index zu sehen ist
