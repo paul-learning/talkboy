@@ -11,7 +11,9 @@
 #include "../talkboy/layout.h"
 #include "../talkboy/regler.h"
 #include "../talkboy/tastatur.h"
+#include "../talkboy/version.h"
 #include "../talkboy/wav.h"
+#include "../talkboy/wlan.h"
 
 static int fehler = 0, geprueft = 0;
 #define PRUEFE(bedingung, ...)                                       \
@@ -235,6 +237,57 @@ static void testTastatur() {
   for (const char* c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; *c; ++c) PRUEFE(da[(int)*c], "'%c' fehlt", *c);
 }
 
+static void testPasswort() {
+  char p[PASSWORT_MAX + 1] = "";
+  for (const char* c = " aB\b$ 1 "; *c; ++c) passwortEingeben(p, *c);
+  PRUEFE(!strcmp(p, " a$ 1 "), "'%s'", p);
+  for (int i = 0; i < 100; ++i) passwortEingeben(p, 'x');
+  PRUEFE(strlen(p) == PASSWORT_MAX, "%zu", strlen(p));
+  for (int i = 0; i < 100; ++i) passwortEingeben(p, TASTE_ZURUECK);
+  PRUEFE(!p[0], "nicht leer");
+
+  // Jedes druckbare Zeichen muss erreichbar sein, sonst laesst sich manches WLAN nicht einrichten
+  bool da[128] = {};
+  Ebene e = Ebene::KLEIN;
+  for (Ebene naechste : {ebeneBuchstaben(e), ebeneZeichen(e), ebeneZeichen(ebeneZeichen(e)), e}) {
+    for (int i = 0; i < TASTEN_ANZAHL; ++i) da[(int)passwortZeichen(i, naechste)] = true;
+    PRUEFE(passwortZeichen(TASTEN_ANZAHL - 1, naechste) == TASTE_ZURUECK, "Loeschtaste");
+  }
+  for (int c = 0x20; c <= 0x7E; ++c) PRUEFE(da[c], "'%c' fehlt", c);
+  PRUEFE(ebeneBuchstaben(Ebene::ZEICHEN) == Ebene::KLEIN && ebeneBuchstaben(Ebene::GROSS) == Ebene::KLEIN, "zurueck");
+}
+
+static void testWlan() {
+  auto netz = [](const char* name, int signal) {
+    WlanNetz n;
+    snprintf(n.name, sizeof(n.name), "%s", name);
+    n.signal = signal;
+    return n;
+  };
+  std::vector<WlanNetz> l = {netz("Nachbar", -80), netz("Zuhause", -75), netz("", -30), netz("Zuhause", -50)};
+  netzeOrdnen(l);
+  PRUEFE(l.size() == 2 && !strcmp(l[0].name, "Zuhause") && l[0].signal == -50 && !strcmp(l[1].name, "Nachbar"), "Liste");
+  char s[SSID_LAENGE + 1];
+  nameAnzeigen("Caf\xC3\xA9 M\xC3\xBCller", s);
+  PRUEFE(!strcmp(s, "Caf? M?ller"), "%s", s);
+  nameAnzeigen("12345678901234567890123456789012", s);
+  PRUEFE(strlen(s) == SSID_LAENGE, "%s", s);
+  PRUEFE(signalBalken(-40) == 4 && signalBalken(-75) == 2 && signalBalken(-95) == 1, "Balken");
+}
+
+static void testVersion() {
+  char tag[TAG_LAENGE + 1], v[TAG_LAENGE + 1];
+  PRUEFE(tagAusAdresse("https://github.com/paul-learning/talkboy/releases/tag/test-5", tag) && !strcmp(tag, "test-5"), "Tag");
+  for (const char* a : {"https://github.com/paul-learning/talkboy/releases", "x/releases/tag/", "x/releases/tag/a/../b",
+                        "x/releases/tag/viel-zu-langer-name-fuer-das-feld", ""})
+    PRUEFE(!tagAusAdresse(a, tag), "%s", a);
+  versionAusTag("test-12", v);
+  PRUEFE(!strcmp(v, "Test 12"), "%s", v);
+  PRUEFE(istNeuer("Test 6", "Test 5") && istNeuer("Test 10", "Test 9"), "neuer");
+  PRUEFE(!istNeuer("Test 5", "Test 5") && !istNeuer("Test 4", "Test 5") && !istNeuer("Test 9", "Test 10"), "nicht neuer");
+  PRUEFE(istNeuer("Fassung 1", "Test 9"), "andere Reihe");
+}
+
 static void testListe() {
   PRUEFE(listenAnfang(-1, 4) == 0 && listenAnfang(3, 4) == 0 && listenAnfang(4, 4) == 4, "Anfang");
   PRUEFE(listeBlaettern(0, -1, 4, 9) == 0 && listeBlaettern(4, -1, 4, 9) == 0, "zurueck");
@@ -260,15 +313,18 @@ static void testRegler() {
 }
 
 static void testLayout() {
-  std::vector<Feld> haupt = {F_SD, F_LISTE, F_ZURUECK, F_INFO, F_VOR, F_TEMPO, F_LEISER, F_LAUTSTAERKE, F_LAUTER, F_REC, F_PLAY};
+  std::vector<Feld> haupt = {F_SD, F_LISTE, F_EINSTELLUNGEN, F_ZURUECK, F_INFO, F_VOR, F_TEMPO, F_LEISER, F_LAUTSTAERKE, F_LAUTER, F_REC, F_PLAY};
   for (int i = 0; i < FX_ANZAHL; ++i) haupt.push_back(fxFeld(i));
   std::vector<Feld> liste = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_L_ZURUECK, F_L_PLAY, F_L_NAME, F_L_LOESCHEN};
-  for (int i = 0; i < LISTE_ZEILEN; ++i) liste.push_back(listenFeld(i));
+  std::vector<Feld> wlan = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_W_ZURUECK, F_W_SUCHEN, F_W_VERGESSEN};
+  for (int i = 0; i < LISTE_ZEILEN; ++i) for (auto* s : {&liste, &wlan}) s->push_back(listenFeld(i));
   std::vector<Feld> tastatur = {F_EINGABE, F_T_ABBRUCH, F_T_ZIFFERN, F_T_FERTIG};
-  for (int i = 0; i < TASTEN_ANZAHL; ++i) tastatur.push_back(tastenFeld(i));
+  std::vector<Feld> passwort = {F_EINGABE, F_P_ABBRUCH, F_P_BUCHSTABEN, F_P_ZEICHEN, F_P_FERTIG};
+  for (int i = 0; i < TASTEN_ANZAHL; ++i) for (auto* s : {&tastatur, &passwort}) s->push_back(tastenFeld(i));
+  std::vector<Feld> einstellungen = {F_LISTE_KOPF, F_E_WLAN, F_E_UPDATE, F_E_ZURUECK};
   const Feld &ja = F_LOESCHEN_JA, &weg = F_L_LOESCHEN;
   PRUEFE(ja.x + ja.w < weg.x || weg.x + weg.w < ja.x, "Doppeltipp auf Loeschen wuerde loeschen");
-  for (const auto& seite : {haupt, liste, tastatur, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
+  for (const auto& seite : {haupt, liste, tastatur, wlan, passwort, einstellungen, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
     for (size_t i = 0; i < seite.size(); ++i) {
       const Feld& a = seite[i];
       PRUEFE(a.x >= 0 && a.y >= 0 && a.x + a.w <= BREITE && a.y + a.h <= HOEHE, "Feld %zu ragt hinaus", i);
@@ -297,6 +353,9 @@ int main() {
   testWav();
   testDateinamen();
   testTastatur();
+  testPasswort();
+  testWlan();
+  testVersion();
   testListe();
   testRegler();
   testLayout();
