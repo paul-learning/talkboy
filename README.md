@@ -2,7 +2,7 @@
 
 Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchscreen. Aufnahmen landen als WAV auf der SD-Karte im Ordner `talkboy`. Ohne Karte bleibt die letzte Aufnahme bis zum Ausschalten im Speicher.
 
-Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Der Name steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Am PC geht das Umbenennen genauso, mit höchstens 12 Zeichen und ohne Umlaute. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
+Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Ein Name darf 40 Zeichen lang sein und Groß- und Kleinbuchstaben, Ziffern, ä ö ü ß und alle üblichen Satz- und Sonderzeichen enthalten. Er steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Die Zeichen `\ / : * ? " < > |` sind in Dateinamen verboten, dort stehen stattdessen ähnliche wie `：`. Am PC geht das Umbenennen genauso, mit denselben Zeichen. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
 
 Das Zahnrad oben öffnet die Einstellungen mit WLAN, Bluetooth und Updates, siehe „Bluetooth-Lautsprecher“ und „Update über WLAN“.
 
@@ -95,6 +95,8 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 | `talkboy/anzeige.h` | alles, was gezeichnet wird | |
 | `talkboy/layout.h` | Lage der Tasten auf dem Bildschirm | ja |
 | `talkboy/regler.h` | Tempo, Lautstärke, Effektwahl, Blättern | ja |
+| `talkboy/zeichen.h` | Umlaute und Sonderzeichen in Namen | ja |
+| `talkboy/schrift.h` | Schrift mit Umlauten für die Namen | |
 | `talkboy/tastatur.h` | Bildschirmtastatur für Namen und WLAN-Passwörter | ja |
 | `talkboy/effekte.h` | Klang: Tempo, Tief, Hoch, Roboter, Echo | ja |
 | `talkboy/lautheit.h` | lauterer Klang für den kleinen Lautsprecher | ja |
@@ -114,6 +116,6 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 
 Änderungen kommen als Pull Request. GitHub Actions führt dabei die Tests aus und baut die Firmware. Die gebaute Datei hängt am Lauf unter „Artifacts“, so lässt sie sich vor dem Merge ausprobieren.
 
-Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen (Form: `Test 6`).
+Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen (Form: `Test 7`).
 
 Die Tests laufen auch lokal mit `make -C tests` (Linux, macOS oder WSL).

@@ -180,9 +180,12 @@ static void testWav() {
 }
 
 static void testDateinamen() {
-  char datei[32];
+  char datei[DATEI_PUFFER];
   const std::initializer_list<std::pair<Aufnahme, const char*>> paare = {
-      {{1, "", 0}, "A0001.wav"}, {{42, "Oma", 0}, "A0042 Oma.wav"}, {{9999, "Lied (2) & x", 0}, "A9999 Lied (2) & x.wav"}};
+      {{1, "", 0}, "A0001.wav"}, {{42, "Oma", 0}, "A0042 Oma.wav"}, {{9999, "Lied (2) & x", 0}, "A9999 Lied (2) & x.wav"},
+      {{7, "K\xE4se, \xDC" "bung. \xDF", 0}, "A0007 K\u00E4se, \u00DCbung. \u00DF.wav"},
+      {{8, "Oma: \"Ja?\"", 0}, "A0008 Oma\uFF1A \uFF02Ja\uFF1F\uFF02.wav"},
+      {{9, "1234567890123456789012345678901234567890", 0}, "A0009 1234567890123456789012345678901234567890.wav"}};
   for (const auto& [soll, name] : paare) {
     dateiname(soll, datei, sizeof(datei));
     PRUEFE(!strcmp(datei, name), "%s statt %s", datei, name);
@@ -191,14 +194,26 @@ static void testDateinamen() {
   }
   for (const char* n : {"", ".wav", "A0000.wav", "A1.wav", "A0001.wav.bak", "test.tmp", "._A0001.wav", "B0001.wav",
                         "A0001 .wav", "A0001  Oma.wav", "A0001 Oma .wav", "A0001Oma.wav", "A00012.wav", "A-001.wav",
-                        "A0001 dreizehnlange.wav", "A0001 M\xC3\xBCller.wav"}) {
+                        "A0001 12345678901234567890123456789012345678901.wav",
+                        "A0001 Caf\u00E9.wav", "A0001 M\xFCller.wav", "A0001 \xC3.wav", "A0001 \xEF\xBC.wav", "A0001 \uFF21.wav"}) {
     Aufnahme a;
     PRUEFE(!dateinameLesen(n, a), "'%s' angenommen", n);
   }
   Aufnahme a{7, "", WAV_KOPF + RATE * 2 * 3};
-  char titel[20];
+  char titel[TITEL_PUFFER];
   a.titel(titel, sizeof(titel));
   PRUEFE(!strcmp(titel, "Aufnahme 7") && a.sekunden() == 3, "%s %.1f s", titel, a.sekunden());
+  strcpy(a.name, "Oma");
+  a.titel(titel, sizeof(titel));
+  PRUEFE(!strcmp(titel, "Oma"), "%s", titel);
+  // Der laengste Name aus den Zeichen mit den meisten Bytes passt ueberall ganz hinein
+  Aufnahme lang{9999, "", 0}, wieder;
+  memset(lang.name, '\xE4', NAME_LAENGE);
+  lang.titel(titel, sizeof(titel));
+  PRUEFE(strlen(titel) == NAME_LAENGE * 2, "%s", titel);
+  memset(lang.name, ':', NAME_LAENGE);
+  dateiname(lang, datei, sizeof(datei));
+  PRUEFE(strlen(datei) == DATEI_PUFFER - 1 && dateinameLesen(datei, wieder) && !strcmp(lang.name, wieder.name), "%s", datei);
   strcpy(a.name, "Oma");
   a.titel(titel, sizeof(titel));
   PRUEFE(!strcmp(titel, "Oma") && Aufnahme().sekunden() == 0, "%s", titel);
@@ -206,37 +221,71 @@ static void testDateinamen() {
 
 static void testTastatur() {
   auto tippe = [](const char* tasten) {
-    static char name[NAME_LAENGE + 1];
-    name[0] = 0;
-    for (; *tasten; ++tasten) tasteEingeben(name, *tasten);
-    eingabeAbschliessen(name);
-    return name;
+    static NamensEingabe e;
+    e.beginnen("");
+    for (; *tasten; ++tasten) e.tippen(*tasten);
+    e.abschliessen();
+    return e.text;
   };
   for (auto [tasten, soll] : std::initializer_list<std::pair<const char*, const char*>>{
-           {"OMA", "Oma"}, {"OMA LIED 2", "Oma Lied 2"}, {"  OMA  X", "Oma X"}, {"OMA ", "Oma"}, {"\b", ""},
-           {"AB\b\b\bC", "C"}, {" ", ""}, {"ABCDEFGHIJKLMNO", "Abcdefghijkl"}})
+           {"oMA", "oMA"}, {"  Oma  X", "Oma X"}, {"Oma ", "Oma"}, {"\b", ""}, {"AB\b\b\bC", "C"}, {" ", ""},
+           {"\xE4\xF6\b", "\xE4"}, {"1234567890123456789012345678901234567890X", "1234567890123456789012345678901234567890"}})
     PRUEFE(!strcmp(tippe(tasten), soll), "'%s' statt '%s'", tippe(tasten), soll);
 
   // Jede Taste muss einen Namen ergeben, der sich speichern und wieder lesen laesst
-  bool da[128] = {};
-  for (bool ziffern : {false, true}) {
-    for (int i = 0; i < TASTEN_ANZAHL; ++i) {
-      const char c = tastenZeichen(i, ziffern);
+  bool da[256] = {};
+  for (Ebene e : {Ebene::KLEIN, Ebene::GROSS, Ebene::ZIFFERN, Ebene::ZEICHEN}) {
+    for (int i = 0; i < NAME_TASTEN; ++i) {
+      const char c = namenZeichen(i, e);
       if (!c) continue;
-      da[(int)c] = true;
+      da[(uint8_t)c] = true;
       if (c == TASTE_ZURUECK || c == ' ') continue;
       const char tasten[2] = {c, 0};
       Aufnahme a{5, "", 0}, b;
       strcpy(a.name, tippe(tasten));
-      char datei[32];
+      char datei[DATEI_PUFFER];
       dateiname(a, datei, sizeof(datei));
-      PRUEFE(dateinameLesen(datei, b) && !strcmp(a.name, b.name), "%s", datei);
-      PRUEFE(!strchr("\\/:*?\"<>|", c), "'%c' ist in FAT32 verboten", c);
+      PRUEFE(a.name[0] == c && dateinameLesen(datei, b) && !strcmp(a.name, b.name), "%s", datei);
+      PRUEFE(!strpbrk(datei, "\\/:*?\"<>|"), "'%s' ist in FAT32 verboten", datei);
     }
-    PRUEFE(tastenZeichen(TASTEN_ANZAHL - 1, ziffern) == TASTE_ZURUECK, "Loeschtaste");
-    PRUEFE(tastenZeichen(TASTEN_ANZAHL - 2, ziffern) == ' ', "Leertaste");
+    PRUEFE(namenZeichen(NAME_TASTEN - 1, e) == TASTE_ZURUECK, "Loeschtaste");
+    PRUEFE(namenZeichen(NAME_TASTEN - 2, e) == ' ', "Leertaste");
   }
-  for (const char* c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; *c; ++c) PRUEFE(da[(int)*c], "'%c' fehlt", *c);
+  for (int c = 0x20; c <= 0x7E; ++c) PRUEFE(da[c], "'%c' fehlt", c);
+  for (const char* c = "\xE4\xF6\xFC\xDF\xC4\xD6\xDC"; *c; ++c) PRUEFE(da[(uint8_t)*c], "%02X fehlt", (uint8_t)*c);
+
+  // Gross am Wortanfang, danach klein, und von Hand gilt bis zum Leerzeichen
+  NamensEingabe e;
+  e.beginnen("");
+  PRUEFE(e.ebene == Ebene::GROSS, "Anfang");
+  e.tippen('\xD6');
+  PRUEFE(e.ebene == Ebene::KLEIN, "im Wort");
+  e.buchstaben();
+  e.tippen('X');
+  PRUEFE(e.ebene == Ebene::GROSS, "von Hand gross");
+  e.tippen(' ');
+  e.buchstaben();
+  e.tippen('v');
+  PRUEFE(e.ebene == Ebene::KLEIN, "von Hand klein");
+  e.tippen(' ');
+  PRUEFE(e.ebene == Ebene::GROSS, "naechstes Wort");
+  e.zeichen();
+  e.tippen('"');
+  PRUEFE(e.ebene == Ebene::ZIFFERN, "Zeichen bleiben stehen");
+  e.zeichen();
+  PRUEFE(e.ebene == Ebene::ZEICHEN, "zweite Ebene");
+  e.buchstaben();
+  PRUEFE(e.ebene == Ebene::GROSS && !strcmp(e.text, "\xD6X v \""), "nach Anfuehrungszeichen gross");
+  e.beginnen("");
+  e.tippen('T');
+  e.buchstaben();
+  e.zeichen();
+  e.tippen('-');
+  e.zeichen();
+  e.buchstaben();
+  PRUEFE(e.ebene == Ebene::GROSS, "von Hand gross ueberlebt den Umweg ueber die Zeichen");
+  e.beginnen("Oma");
+  PRUEFE(e.ebene == Ebene::KLEIN && !strcmp(e.text, "Oma"), "vorhandener Name");
 }
 
 static void testPasswort() {
@@ -419,9 +468,9 @@ static void testLayout() {
   std::vector<Feld> liste = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_L_ZURUECK, F_L_PLAY, F_L_NAME, F_L_LOESCHEN};
   std::vector<Feld> wlan = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_W_ZURUECK, F_W_SUCHEN, F_W_VERGESSEN};
   for (int i = 0; i < LISTE_ZEILEN; ++i) for (auto* s : {&liste, &wlan}) s->push_back(listenFeld(i));
-  std::vector<Feld> tastatur = {F_EINGABE, F_T_ABBRUCH, F_T_ZIFFERN, F_T_FERTIG};
-  std::vector<Feld> passwort = {F_EINGABE, F_P_ABBRUCH, F_P_BUCHSTABEN, F_P_ZEICHEN, F_P_FERTIG};
-  for (int i = 0; i < TASTEN_ANZAHL; ++i) for (auto* s : {&tastatur, &passwort}) s->push_back(tastenFeld(i));
+  std::vector<Feld> tastatur = {F_EINGABE, F_T_ABBRUCH, F_T_BUCHSTABEN, F_T_ZEICHEN, F_T_FERTIG}, passwort = tastatur;
+  for (int i = 0; i < NAME_TASTEN; ++i) tastatur.push_back(tastenFeld(i, NAME_SPALTEN));
+  for (int i = 0; i < TASTEN_ANZAHL; ++i) passwort.push_back(tastenFeld(i, TASTEN_SPALTEN));
   std::vector<Feld> einstellungen = {F_LISTE_KOPF, F_E_WLAN, F_E_BLUETOOTH, F_E_UPDATE, F_E_ZURUECK};
   const Feld &ja = F_LOESCHEN_JA, &weg = F_L_LOESCHEN;
   PRUEFE(ja.x + ja.w < weg.x || weg.x + weg.w < ja.x, "Doppeltipp auf Loeschen wuerde loeschen");

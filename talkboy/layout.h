@@ -48,20 +48,15 @@ static constexpr Feld F_L_LOESCHEN{241, 188, 75, 48};
 // "Ja" liegt links, weit weg von "Loeschen", damit ein Doppeltipp nichts loescht
 static constexpr Feld F_LOESCHEN_JA = F_SD_LINKS, F_LOESCHEN_NEIN = F_SD_RECHTS;
 
-// Tastatur
+// Tastatur fuer Namen und Passwort
 static constexpr Feld F_EINGABE{4, 2, 312, 34};
-static constexpr Feld tastenFeld(int i) {
-  return {4 + (i % TASTEN_SPALTEN) * 45, 40 + (i / TASTEN_SPALTEN) * 37, 42, 35};
+static constexpr Feld tastenFeld(int i, int spalten) {
+  return {4 + (i % spalten) * (315 / spalten), 40 + (i / spalten) * 37, 315 / spalten - 3, 35};
 }
-static constexpr Feld F_T_ABBRUCH{4, 190, 100, 46};
-static constexpr Feld F_T_ZIFFERN{110, 190, 100, 46};
-static constexpr Feld F_T_FERTIG{216, 190, 100, 46};
-
-// Passwort: dieselben Tasten, aber vier Knoepfe darunter
-static constexpr Feld F_P_ABBRUCH{4, 190, 75, 46};
-static constexpr Feld F_P_BUCHSTABEN{83, 190, 75, 46};
-static constexpr Feld F_P_ZEICHEN{162, 190, 75, 46};
-static constexpr Feld F_P_FERTIG{241, 190, 75, 46};
+static constexpr Feld F_T_ABBRUCH{4, 190, 75, 46};
+static constexpr Feld F_T_BUCHSTABEN{83, 190, 75, 46};
+static constexpr Feld F_T_ZEICHEN{162, 190, 75, 46};
+static constexpr Feld F_T_FERTIG{241, 190, 75, 46};
 
 // Einstellungen
 static constexpr Feld F_E_WLAN{192, 34, 124, 46};
