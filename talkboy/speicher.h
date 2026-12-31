@@ -347,17 +347,17 @@ class Speicher {
 // Deshalb wird sie beim Start einmal kurz stromlos gemacht (nur Stromchip AXP192).
 static void sdNeustarten() {
 #ifdef ARDUINO
-  constexpr int PORT = 1, ADRESSE = 0x34, HZ = 400000;
+  constexpr int PORT = 1, ADRESSE = 0x34, I2C_HZ = 400000;
   lgfx::i2c::init(PORT, 21, 22);
-  auto id = lgfx::i2c::readRegister8(PORT, ADRESSE, 0x03, HZ);
+  auto id = lgfx::i2c::readRegister8(PORT, ADRESSE, 0x03, I2C_HZ);
   if (id.has_value() && id.value() == 0x03) {
     const int leitungen[] = {SD_CS, SD_SCK, SD_MOSI, 5, 15};  // 5 und 15 gehoeren zum Display
     for (int p : leitungen) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
-    lgfx::i2c::writeRegister8(PORT, ADRESSE, 0x12, 0x00, (uint8_t)~0x04, HZ);  // LDO2 aus
+    lgfx::i2c::writeRegister8(PORT, ADRESSE, 0x12, 0x00, (uint8_t)~0x04, I2C_HZ);  // LDO2 aus
     delay(250);
     digitalWrite(SD_CS, HIGH);
     digitalWrite(5, HIGH);
-    lgfx::i2c::writeRegister8(PORT, ADRESSE, 0x12, 0x04, 0xFF, HZ);  // LDO2 an
+    lgfx::i2c::writeRegister8(PORT, ADRESSE, 0x12, 0x04, 0xFF, I2C_HZ);  // LDO2 an
     delay(50);
   }
   lgfx::i2c::release(PORT);

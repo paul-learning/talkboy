@@ -274,6 +274,14 @@ static void testTastatur() {
   PRUEFE(e.ebene == Ebene::ZEICHEN, "zweite Ebene");
   e.buchstaben();
   PRUEFE(e.ebene == Ebene::GROSS && !strcmp(e.text, "\xD6X v \""), "nach Anfuehrungszeichen gross");
+  e.beginnen("");
+  e.tippen('T');
+  e.buchstaben();
+  e.zeichen();
+  e.tippen('-');
+  e.zeichen();
+  e.buchstaben();
+  PRUEFE(e.ebene == Ebene::GROSS, "von Hand gross ueberlebt den Umweg ueber die Zeichen");
   e.beginnen("Oma");
   PRUEFE(e.ebene == Ebene::KLEIN && !strcmp(e.text, "Oma"), "vorhandener Name");
 }

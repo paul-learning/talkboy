@@ -64,11 +64,18 @@ struct NamensEingabe {
   }
 
   void buchstaben() {
-    vonHand = vonHand || istBuchstabenEbene(ebene);
-    ebene = ebeneBuchstaben(ebene);
-    ebeneAnpassen();
+    if (istBuchstabenEbene(ebene)) {
+      ebene = ebeneBuchstaben(ebene);
+      vonHand = true;
+    } else {
+      ebene = letzte;
+      ebeneAnpassen();
+    }
   }
-  void zeichen() { ebene = ebeneZeichen(ebene); }
+  void zeichen() {
+    if (istBuchstabenEbene(ebene)) letzte = ebene;
+    ebene = ebeneZeichen(ebene);
+  }
 
   // Ein Leerzeichen am Ende waere im Dateinamen nicht zu sehen
   void abschliessen() {
@@ -76,6 +83,8 @@ struct NamensEingabe {
   }
 
  private:
+  Ebene letzte = Ebene::GROSS;  // Buchstabenebene, zu der es von den Zeichen zurueckgeht
+
   void ebeneAnpassen() {
     if (vonHand || !istBuchstabenEbene(ebene)) return;
     const size_t n = strlen(text);
