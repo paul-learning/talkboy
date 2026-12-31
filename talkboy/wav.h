@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "effekte.h"
+#include "zeichen.h"
 
 static constexpr size_t WAV_KOPF = 44;
 static constexpr uint16_t MAX_NUMMER = 9999;
@@ -27,22 +28,26 @@ static inline bool wavKopfPasst(const uint8_t* k) {
 
 // Eine Aufnahme auf der Karte. Die Nummer bleibt immer im Dateinamen, der Name ist freiwillig:
 // "A0007.wav" oder "A0007 Oma.wav"
-static constexpr size_t NAME_LAENGE = 12;
+static constexpr size_t NAME_LAENGE = 40;
+static constexpr size_t TITEL_PUFFER = NAME_LAENGE * 2 + 1;       // fuer den Bildschirm, Umlaute brauchen 2 Bytes
+static constexpr size_t DATEI_PUFFER = NAME_LAENGE * 3 + 10 + 1;  // im Dateinamen sind es bis zu 3
 struct Aufnahme {
   uint16_t nummer = 0;
-  char name[NAME_LAENGE + 1] = "";
+  char name[NAME_LAENGE + 1] = "";  // Latin-1, siehe zeichen.h
   uint32_t bytes = 0;  // Groesse der Datei
 
   float sekunden() const { return bytes > WAV_KOPF ? (float)(bytes - WAV_KOPF) / (RATE * 2) : 0; }
-  // So heisst die Aufnahme auf dem Bildschirm
+  // So heisst die Aufnahme auf dem Bildschirm, in UTF-8
   void titel(char* s, size_t len) const {
-    if (name[0]) snprintf(s, len, "%s", name);
+    if (name[0]) alsUtf8(name, s, len);
     else snprintf(s, len, "Aufnahme %u", nummer);
   }
 };
 
 static inline void dateiname(const Aufnahme& a, char* s, size_t len) {
-  snprintf(s, len, a.name[0] ? "A%04u %s.wav" : "A%04u%s.wav", a.nummer, a.name);
+  char name[NAME_LAENGE * 3 + 1];
+  alsUtf8(a.name, name, sizeof(name), true);
+  snprintf(s, len, name[0] ? "A%04u %s.wav" : "A%04u%s.wav", a.nummer, name);
 }
 
 // Liest Nummer und Name. false, wenn die Datei keine Talkboy-Aufnahme ist
@@ -55,18 +60,21 @@ static inline bool dateinameLesen(const char* datei, Aufnahme& a) {
     if (datei[i] < '0' || datei[i] > '9') return false;
     nr = nr * 10 + (datei[i] - '0');
   }
-  const char* name = datei + 5;
-  size_t n = len - 9;
-  if (n) {
-    if (*name++ != ' ') return false;
-    --n;
-    if (!n || n > NAME_LAENGE || name[0] == ' ' || name[n - 1] == ' ') return false;
-    for (size_t i = 0; i < n; ++i)
-      if (name[i] < 0x20 || name[i] > 0x7E) return false;
-  }
   if (!nr) return false;
+  const char* p = datei + 5;
+  const char* const ende = datei + len - 4;
+  char name[NAME_LAENGE + 1];
+  size_t n = 0;
+  if (p < ende && *p++ != ' ') return false;
+  const bool benannt = p > datei + 5;
+  while (p < ende) {
+    const char c = ausDateinamen(p);
+    if (!c || n == NAME_LAENGE) return false;
+    name[n++] = c;
+  }
+  if (benannt && (!n || name[0] == ' ' || name[n - 1] == ' ')) return false;
+  name[n] = 0;
   a.nummer = (uint16_t)nr;
-  memcpy(a.name, name, n);
-  a.name[n] = 0;
+  strcpy(a.name, name);
   return true;
 }

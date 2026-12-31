@@ -1,11 +1,12 @@
 // Zeichnet alles auf den Bildschirm. Aendert selbst nichts am Zustand.
-// Texte ohne Umlaute, weil die eingebauten Schriften keine haben.
+// Feste Texte ohne Umlaute, weil die eingebauten Schriften keine haben. Namen von Aufnahmen: schrift.h
 #pragma once
 #include <M5Unified.h>
 #include "layout.h"
 #include "modell.h"
 #include "netz.h"
 #include "regler.h"
+#include "schrift.h"
 #include "speicher.h"
 #include "tastatur.h"
 
@@ -93,17 +94,26 @@ class Anzeige {
   }
 
   void info() {
-    char s[64];
+    char s[TITEL_PUFFER + 32];
     if (_m.audioLen == 0) {
       infoText(_m.auswahl < 0 ? "Noch keine Aufnahme" : "Datei nicht lesbar", C_GRAU);
     } else {
       float sek = (float)_m.audioLen / RATE;
       if (_m.auswahl >= 0) {
-        char titel[20];
+        char titel[TITEL_PUFFER], rest[32];
         _sd.aufnahmen[_m.auswahl].titel(titel, sizeof(titel));
-        snprintf(s, sizeof(s), "%s  %d/%d  %.1f s", titel, _m.auswahl + 1, (int)_sd.aufnahmen.size(), sek);
-      } else snprintf(s, sizeof(s), "Nicht gespeichert, %.1f s", sek);
-      infoText(s, C_TEXT);
+        snprintf(rest, sizeof(rest), "%d/%d  %.1f s", _m.auswahl + 1, (int)_sd.aufnahmen.size(), sek);
+        snprintf(s, sizeof(s), "%s  %s", titel, rest);
+        if (breite(s, &NAMEN12) <= F_INFO.w) infoText(s, C_TEXT);
+        else {  // lange Namen bekommen eine eigene Zeile
+          infoText("", C_TEXT);
+          gekuerzt(titel, 160, 41, F_INFO.w, C_TEXT, middle_center);
+          text(rest, 160, 55, C_GRAU, C_GRAU, &NAMEN12, middle_center);
+        }
+      } else {
+        snprintf(s, sizeof(s), "Nicht gespeichert, %.1f s", sek);
+        infoText(s, C_TEXT);
+      }
       balken(0, C_GRUEN);
     }
     bool zurueck = _m.auswahl > 0 || (_m.auswahl < 0 && !_sd.aufnahmen.empty());
@@ -115,7 +125,7 @@ class Anzeige {
   void infoText(const char* s, uint16_t farbe) {
     M5.Display.fillRect(F_INFO.x, F_INFO.y, F_INFO.w, F_INFO.h, C_BG);
     M5.Display.setClipRect(F_INFO.x, F_INFO.y, F_INFO.w, F_INFO.h);  // lange Namen nicht ueber die Pfeile
-    text(s, 160, 48, farbe, C_BG, &fonts::DejaVu12, middle_center);
+    text(s, 160, 48, farbe, C_BG, &NAMEN12, middle_center);
     M5.Display.clearClipRect();
   }
 
@@ -273,11 +283,11 @@ class Anzeige {
     const Feld f = listenFeld(zeile);
     const bool an = index == _m.markiert;
     const uint16_t bg = an ? C_GELB : C_FELD;
-    char s[20];
+    char titel[TITEL_PUFFER], s[20];
     M5.Display.fillRoundRect(f.x, f.y, f.w, f.h, 8, bg);
-    _sd.aufnahmen[index].titel(s, sizeof(s));
-    text(s, f.x + 10, f.y + 16, an ? C_BG : C_TEXT, bg, &fonts::DejaVu18, middle_left);
+    _sd.aufnahmen[index].titel(titel, sizeof(titel));
     snprintf(s, sizeof(s), "%.1f s", _sd.aufnahmen[index].sekunden());
+    name(titel, f.x + 10, f.y + 16, f.w - 26 - breite(s, &fonts::DejaVu12), an ? C_BG : C_TEXT, middle_left);
     text(s, f.x + f.w - 8, f.y + 16, an ? C_BG : C_GRAU, bg, &fonts::DejaVu12, middle_right);
   }
 
@@ -297,12 +307,12 @@ class Anzeige {
 
   void loeschFrage() {
     const Aufnahme& a = _sd.aufnahmen[_m.markiert];
-    char s[20], s2[48];
+    char s[TITEL_PUFFER], s2[48];
     a.titel(s, sizeof(s));
     snprintf(s2, sizeof(s2), "Aufnahme %u, %.1f s", a.nummer, a.sekunden());  // unterscheidet gleiche Namen
     M5.Display.fillScreen(C_BG);
     text("Wirklich loeschen?", 160, 50, C_GELB, C_BG, &fonts::DejaVu24, middle_center);
-    text(s, 160, 100, C_TEXT, C_BG, &fonts::DejaVu18, middle_center);
+    name(s, 160, 100, 300, C_TEXT, middle_center);
     text(s2, 160, 135, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
     knopf(F_LOESCHEN_JA, "Ja, loeschen", C_ROT, C_TEXT, &fonts::DejaVu18);
     knopf(F_LOESCHEN_NEIN, "Behalten", C_FELD, C_TEXT, &fonts::DejaVu18);
@@ -313,16 +323,20 @@ class Anzeige {
   void tastatur() {
     M5.Display.fillScreen(C_BG);
     eingabe();
-    tasten28([&](int i) { return tastenZeichen(i, _m.ziffern); });
-    knopf(F_T_ABBRUCH, "Abbrechen", C_FELD, C_TEXT, &fonts::DejaVu12);
-    knopf(F_T_ZIFFERN, _m.ziffern ? "ABC" : "123", C_FELD, C_TEXT, &fonts::DejaVu18);
-    knopf(F_T_FERTIG, "Fertig", C_GRUEN, C_TEXT, &fonts::DejaVu18);
+    knopf(F_T_ABBRUCH, "Abbruch", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_T_FERTIG, "Fertig", C_GRUEN, C_TEXT, &fonts::DejaVu12);
+    namenTasten();
+  }
+
+  void namenTasten() {
+    const Ebene e = _m.eingabe.ebene;
+    tasten(NAME_TASTEN, NAME_SPALTEN, [&](int i) { return namenZeichen(i, e); });
+    umschalter(e);
   }
 
   void eingabe() {
-    char s[NAME_LAENGE + 2];
-    snprintf(s, sizeof(s), "%s%s", _m.eingabe, strlen(_m.eingabe) < NAME_LAENGE ? "_" : "");
-    knopf(F_EINGABE, s, C_TEXT, C_BG, &fonts::DejaVu18);
+    knopf(F_EINGABE, "", C_TEXT, C_BG, &fonts::DejaVu18);
+    getippt(_m.eingabe.text, strlen(_m.eingabe.text) < NAME_LAENGE);
   }
 
   // ---------- Einstellungen ----------
@@ -357,25 +371,17 @@ class Anzeige {
   void passwortSeite() {
     M5.Display.fillScreen(C_BG);
     passwort();
-    tasten28([&](int i) { return passwortZeichen(i, _m.ebene); });
-    knopf(F_P_ABBRUCH, "Abbruch", C_FELD, C_TEXT, &fonts::DejaVu12);
-    knopf(F_P_BUCHSTABEN, _m.ebene == Ebene::KLEIN ? "ABC" : "abc", C_FELD, C_TEXT, &fonts::DejaVu18);
-    knopf(F_P_ZEICHEN, _m.ebene == Ebene::ZIFFERN ? "$%<" : "123", C_FELD, C_TEXT, &fonts::DejaVu18);
+    tasten(TASTEN_ANZAHL, TASTEN_SPALTEN, [&](int i) { return passwortZeichen(i, _m.ebene); });
+    knopf(F_T_ABBRUCH, "Abbruch", C_FELD, C_TEXT, &fonts::DejaVu12);
+    umschalter(_m.ebene);
   }
 
   // Eingabefeld und "Fertig", das erst ab der Mindestlaenge gruen wird
   void passwort() {
-    auto& d = M5.Display;
     const Feld& f = F_EINGABE;
     knopf(f, "", C_TEXT, C_BG, &fonts::DejaVu18);
     if (_m.passwort[0]) {
-      // Zu lange Passwoerter zeigen ihr Ende, dort wird getippt
-      char s[PASSWORT_MAX + 2];
-      snprintf(s, sizeof(s), "%s_", _m.passwort);
-      const char* p = s;
-      d.setFont(&fonts::DejaVu18);
-      while (p[1] && d.textWidth(p) > f.w - 16) ++p;
-      text(p, f.x + 8, f.y + f.h / 2, C_BG, C_TEXT, &fonts::DejaVu18, middle_left);
+      getippt(_m.passwort, true);
     } else {
       char name[SSID_LAENGE + 1], s[SSID_LAENGE + 16];
       nameAnzeigen(_netz.netze[_m.wlanWahl].name, name);
@@ -383,7 +389,7 @@ class Anzeige {
       textBis(s, f.x + 8, f.y + f.h / 2, f.x + f.w - 8, C_FELD, C_TEXT, &fonts::DejaVu12);
     }
     const bool lang = strlen(_m.passwort) >= PASSWORT_MIN;
-    knopf(F_P_FERTIG, "Fertig", lang ? C_GRUEN : C_FELD, lang ? C_TEXT : C_GRAU, &fonts::DejaVu12);
+    knopf(F_T_FERTIG, "Fertig", lang ? C_GRUEN : C_FELD, lang ? C_TEXT : C_GRAU, &fonts::DejaVu12);
   }
 
   void updateSeite() {
@@ -452,16 +458,80 @@ class Anzeige {
     }
   }
 
-  // Die Tasten beider Tastaturen
+  // Die Tasten beider Tastaturen. Felder ohne Taste werden leer, damit nichts von der Ebene davor stehen bleibt.
   template <typename Zeichen>
-  static void tasten28(Zeichen zeichen) {
-    for (int i = 0; i < TASTEN_ANZAHL; ++i) {
+  static void tasten(int anzahl, int spalten, Zeichen zeichen) {
+    for (int i = 0; i < anzahl; ++i) {
+      const Feld f = tastenFeld(i, spalten);
       const char c = zeichen(i);
-      if (!c) continue;
-      const char s[2] = {c, 0};
-      knopf(tastenFeld(i), c == TASTE_ZURUECK ? "<-" : c == ' ' ? "leer" : s, C_FELD, C_TEXT,
-            c == TASTE_ZURUECK || c == ' ' ? &fonts::DejaVu12 : &fonts::DejaVu18);
+      if (!c) { M5.Display.fillRect(f.x, f.y, f.w, f.h, C_BG); continue; }
+      const char latin1[2] = {c, 0};
+      char s[4];
+      alsUtf8(latin1, s, sizeof(s));
+      if (c == TASTE_ZURUECK || c == ' ') knopf(f, c == ' ' ? "leer" : "<-", C_FELD, C_TEXT, &fonts::DejaVu12);
+      else knopf(f, s, C_FELD, C_TEXT, &NAMEN18);
     }
+  }
+
+  static void umschalter(Ebene e) {
+    knopf(F_T_BUCHSTABEN, e == Ebene::KLEIN ? "ABC" : "abc", C_FELD, C_TEXT, &fonts::DejaVu18);
+    knopf(F_T_ZEICHEN, e == Ebene::ZIFFERN ? "$%<" : "123", C_FELD, C_TEXT, &fonts::DejaVu18);
+  }
+
+  // Text im Eingabefeld. Ist er zu lang, zeigt es sein Ende, denn dort wird getippt.
+  static void getippt(const char* latin1, bool weiter) {
+    const Feld& f = F_EINGABE;
+    char s[(PASSWORT_MAX > NAME_LAENGE ? PASSWORT_MAX : NAME_LAENGE) * 2 + 2];
+    for (;; ++latin1) {
+      alsUtf8(latin1, s, sizeof(s) - 1);
+      if (weiter) strcat(s, "_");
+      if (!*latin1 || breite(s, &NAMEN18) <= f.w - 16) break;
+    }
+    text(s, f.x + 8, f.y + f.h / 2, C_BG, C_BG, &NAMEN18, middle_left);
+  }
+
+  static int breite(const char* s, const lgfx::IFont* f) {
+    M5.Display.setFont(f);
+    return M5.Display.textWidth(s);
+  }
+
+  // So viele Bytes von s passen in die Breite, ohne ein Zeichen zu zerteilen
+  static size_t passt(const char* s, int platz) {
+    char teil[TITEL_PUFFER];
+    size_t gut = 0;
+    for (size_t n = 1; n <= strlen(s) && n < sizeof(teil); ++n) {
+      if (((uint8_t)s[n] & 0xC0) == 0x80) continue;
+      memcpy(teil, s, n);
+      teil[n] = 0;
+      if (breite(teil, &NAMEN12) > platz) break;
+      gut = n;
+    }
+    return gut;
+  }
+
+  // Eine Zeile in kleiner Schrift, zu lange enden mit "..."
+  static void gekuerzt(const char* s, int x, int y, int platz, uint16_t fg, textdatum_t d) {
+    char zeile[TITEL_PUFFER + 3];
+    size_t n = passt(s, platz);
+    const bool ganz = !s[n];
+    if (!ganz) n = passt(s, platz - breite("...", &NAMEN12));
+    snprintf(zeile, sizeof(zeile), "%.*s%s", (int)n, s, ganz ? "" : "...");
+    text(zeile, x, y, fg, fg, &NAMEN12, d);
+  }
+
+  // Name einer Aufnahme: gross, wenn er passt, sonst klein, notfalls in zwei Zeilen um y herum.
+  // Gleiche Farbe fuer Schrift und Grund heisst durchsichtig, sonst schnitte eine Zeile die andere an.
+  static void name(const char* s, int x, int y, int platz, uint16_t fg, textdatum_t d) {
+    if (breite(s, &NAMEN18) <= platz) { text(s, x, y, fg, fg, &NAMEN18, d); return; }
+    size_t n = passt(s, platz);
+    if (!s[n]) { text(s, x, y, fg, fg, &NAMEN12, d); return; }
+    size_t wort = n;
+    while (wort && s[wort] != ' ') --wort;  // lieber zwischen zwei Woertern trennen
+    if (wort && passt(s + wort + 1, platz) == strlen(s + wort + 1)) n = wort;
+    char zeile[TITEL_PUFFER];
+    snprintf(zeile, sizeof(zeile), "%.*s", (int)n, s);
+    text(zeile, x, y - 7, fg, fg, &NAMEN12, d);
+    gekuerzt(s + n + (s[n] == ' '), x, y + 7, platz, fg, d);
   }
 
   static void zahnrad(const Feld& f) {

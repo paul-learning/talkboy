@@ -25,8 +25,7 @@ struct Modell {
   int listeAb = 0;           // erste sichtbare Zeile
   int markiert = -1;         // Index in Speicher::aufnahmen, wird erst beim Abspielen oder Verlassen geladen
   bool loeschFrage = false;  // wartet auf die Bestaetigung zum Loeschen
-  char eingabe[NAME_LAENGE + 1] = "";  // Text auf der Tastatur
-  bool ziffern = false;      // Tastatur zeigt Ziffern statt Buchstaben
+  NamensEingabe eingabe;     // Tastatur fuer den Namen
 
   // Einstellungen
   int wlanAb = 0;            // erste sichtbare Zeile der WLAN-Liste
