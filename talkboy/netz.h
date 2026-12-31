@@ -62,16 +62,19 @@ class Netz {
   // Verbindet und merkt sich das WLAN erst, wenn es geklappt hat
   bool einrichten(const char* neuerName, const char* passwort) {
     if (!verbinde(neuerName, passwort)) return false;
-    snprintf(name, sizeof(name), "%s", neuerName);
-    snprintf(_passwort, sizeof(_passwort), "%s", passwort);
     Preferences p;
     bool gut = p.begin("wlan", false);
     if (gut) {
-      gut = p.putString("name", name) == strlen(name) && p.putString("passwort", _passwort) == strlen(_passwort);
+      p.putString("name", neuerName);
+      p.putString("passwort", passwort);
+      // Zuruecklesen, denn bei leerem Passwort meldet putString auch im Erfolgsfall 0
+      gut = p.getString("name", "") == neuerName && p.isKey("passwort") && p.getString("passwort", "?") == passwort;
       p.end();
     }
-    if (!gut) fehler = "Speichern klappt nicht";
-    return gut;
+    if (!gut) { fehler = "Speichern klappt nicht"; return false; }
+    snprintf(name, sizeof(name), "%s", neuerName);
+    snprintf(_passwort, sizeof(_passwort), "%s", passwort);
+    return true;
   }
 
   bool verbinden() { return WiFi.status() == WL_CONNECTED || verbinde(name, _passwort); }
@@ -117,7 +120,19 @@ class Netz {
   static constexpr uint32_t WARTEN_MS = 15000;
   char _passwort[PASSWORT_MAX + 1] = "";
 
+  // Aus den Meldungen des WLAN-Teils: war das WLAN da, hat aber abgelehnt?
+  static inline volatile bool _nichtDa = false, _abgelehnt = false;
+
+  static void getrennt(arduino_event_id_t, arduino_event_info_t info) {
+    const uint8_t grund = info.wifi_sta_disconnected.reason;
+    if (grund == WIFI_REASON_NO_AP_FOUND) _nichtDa = true;
+    else if (grund != WIFI_REASON_ASSOC_LEAVE) _abgelehnt = true;  // ASSOC_LEAVE: selbst getrennt
+  }
+
   static void an() {
+    static bool angemeldet = false;
+    if (!angemeldet) WiFi.onEvent(getrennt, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    angemeldet = true;
     WiFi.persistent(false);  // gespeichert wird nur hier in dieser Klasse
     WiFi.mode(WIFI_STA);
   }
@@ -127,16 +142,14 @@ class Netz {
     WiFi.disconnect();
     // Eine alte Verbindung muss erst weg sein, sonst saehe sie gleich wie der neue Erfolg aus
     for (const uint32_t t0 = millis(); WiFi.status() == WL_CONNECTED && millis() - t0 < 2000;) delay(20);
+    _nichtDa = false;
+    _abgelehnt = false;
     WiFi.begin(zuName, passwort[0] ? passwort : nullptr);
-    bool gesehen = true;
     for (const uint32_t t0 = millis(); millis() - t0 < WARTEN_MS; delay(50)) {
-      const wl_status_t s = WiFi.status();
-      if (s == WL_CONNECTED) return true;
-      if (s == WL_NO_SSID_AVAIL) gesehen = false;
-      else if (s == WL_CONNECT_FAILED || s == WL_CONNECTION_LOST) gesehen = true;
+      if (WiFi.status() == WL_CONNECTED) return true;
     }
     WiFi.disconnect();
-    fehler = !gesehen ? "WLAN nicht gefunden" : passwort[0] ? "Klappt nicht, Passwort?" : "Verbinden klappt nicht";
+    fehler = _nichtDa && !_abgelehnt ? "WLAN nicht gefunden" : passwort[0] ? "Klappt nicht, Passwort?" : "Verbinden klappt nicht";
     return false;
   }
 

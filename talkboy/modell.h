@@ -9,7 +9,7 @@
 
 enum class Zustand : uint8_t { BEREIT, AUFNAHME, ABSPIELEN };
 enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR, EINSTELLUNGEN, WLAN, PASSWORT, UPDATE };
-enum class UpdateStand : uint8_t { AKTUELL, NEU, FEHLER };
+enum class UpdateStand : uint8_t { AKTUELL, NEU, VORAUS, FEHLER };  // VORAUS: neuer als GitHub
 
 struct Modell {
   Zustand zustand = Zustand::BEREIT;

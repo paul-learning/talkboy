@@ -475,7 +475,9 @@ static void sucheUpdate() {
   } else {
     char version[TAG_LAENGE + 1];
     versionAusTag(m.neuerTag, version);
-    m.update = istNeuer(version, VERSION) ? UpdateStand::NEU : UpdateStand::AKTUELL;
+    m.update = istNeuer(version, VERSION)   ? UpdateStand::NEU
+               : istNeuer(VERSION, version) ? UpdateStand::VORAUS
+                                            : UpdateStand::AKTUELL;
   }
   zeigeSeite(Seite::UPDATE);
 }
@@ -494,7 +496,7 @@ static void installiereUpdate() {
 
 static void updateTippen(int x, int y) {
   if (F_SD_LINKS.trifft(x, y)) { netz.aus(); zeigeSeite(Seite::EINSTELLUNGEN); }
-  else if (F_SD_RECHTS.trifft(x, y)) m.update == UpdateStand::FEHLER ? sucheUpdate() : installiereUpdate();
+  else if (F_SD_RECHTS.trifft(x, y) && m.update != UpdateStand::VORAUS) m.update == UpdateStand::FEHLER ? sucheUpdate() : installiereUpdate();
 }
 
 static void einstellungenTippen(int x, int y) {
@@ -575,8 +577,11 @@ void setup() {
     m.auswahl = (int)sd.aufnahmen.size() - 1;
     ladeDaten();
   }
+  if (updateBestaetigen()) {
+    anzeige.hinweis("Update installiert");
+    delay(1500);
+  }
   zeigeSeite(sd.ok() ? Seite::HAUPT : Seite::SD);
-  if (updateBestaetigen()) meldung("Update installiert");
 }
 
 void loop() {

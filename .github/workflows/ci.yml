@@ -44,6 +44,10 @@ jobs:
       - name: Dateien zum Aufspielen packen
         run: |
           python3 - <<'PY'
+          import re
+          version = re.search(r'VERSION = "(.*)";', open("talkboy/talkboy.ino").read()).group(1)
+          # Nur solche Namen kann der Talkboy beim Update vergleichen, siehe version.h
+          assert re.fullmatch(r"[A-Z][a-z]* [0-9]+", version) and len(version) <= 20, f"VERSION {version!r} passt nicht"
           daten = open("build/talkboy.ino.merged.bin", "rb").read().rstrip(b"\xff")
           assert daten[0x1000] == 0xE9 and daten[0x10000] == 0xE9, "Bootloader oder Programm fehlt"
           open("talkboy.bin", "wb").write(daten)

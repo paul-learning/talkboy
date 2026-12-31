@@ -393,16 +393,18 @@ class Anzeige {
     versionAusTag(_m.neuerTag, version);
     snprintf(neu, sizeof(neu), "%s ist da", version);
     snprintf(alt, sizeof(alt), "Installiert: %s", _version);
-    const bool gibtEs = _m.update == UpdateStand::NEU, fehler = _m.update == UpdateStand::FEHLER;
-    text(fehler ? _netz.fehler : gibtEs ? neu : "Alles aktuell", 10, 50, fehler || gibtEs ? C_GELB : farbe(0x4CD486), C_BG,
+    const bool gibtEs = _m.update == UpdateStand::NEU, fehler = _m.update == UpdateStand::FEHLER,
+               voraus = _m.update == UpdateStand::VORAUS;
+    text(fehler ? _netz.fehler : gibtEs ? neu : voraus ? "Neuer als auf GitHub" : "Alles aktuell", 10, 50, fehler || gibtEs ? C_GELB : farbe(0x4CD486), C_BG,
          &fonts::DejaVu18, top_left);
     text(alt, 10, 84, C_TEXT, C_BG, &fonts::DejaVu12, top_left);
     if (gibtEs) text("Aufnahmen auf der SD-Karte bleiben.", 10, 108, C_TEXT, C_BG, &fonts::DejaVu12, top_left);
-    if (_m.audioLen && _m.auswahl < 0 && !fehler) {
+    if (_m.audioLen && _m.auswahl < 0 && !fehler && !voraus) {
       text("Achtung: Die letzte Aufnahme ist nicht", 10, 132, C_GELB, C_BG, &fonts::DejaVu12, top_left);
       text("gespeichert und geht dabei verloren.", 10, 152, C_GELB, C_BG, &fonts::DejaVu12, top_left);
     }
     knopf(F_SD_LINKS, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu18);
+    if (voraus) return;  // sonst wuerde "Neu laden" eine aeltere Version holen
     knopf(F_SD_RECHTS, fehler ? "Nochmal" : gibtEs ? "Installieren" : "Neu laden", gibtEs ? C_GRUEN : C_FELD, C_TEXT,
           &fonts::DejaVu18);
   }

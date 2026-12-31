@@ -49,7 +49,7 @@ Ab Test 5 holt sich der Talkboy neue Versionen selbst. Test 5 muss dafür einmal
 1. Zahnrad antippen, dann „Einrichten“. WLAN auswählen und das Passwort eintippen.
 2. „Update suchen“ zeigt, ob es auf GitHub ein neueres Release gibt. Erst „Installieren“ lädt es und startet neu.
 
-- Es gehen WLANs mit 2,4 GHz und WPA2 oder WPA3 sowie offene ohne Anmeldeseite.
+- Es gehen WLANs mit 2,4 GHz und WPA2 oder WPA3 sowie offene ohne Anmeldeseite. Versteckte WLANs findet er nicht.
 - Name und Passwort liegen unverschlüsselt im internen Speicher des Geräts, nicht auf der SD-Karte und nicht auf GitHub. „Vergessen“ in der WLAN-Liste entfernt sie. Auch das Aufspielen von `talkboy.bin` per Kabel löscht sie, `arduino-cli compile --upload` nicht.
 - Bricht das Laden ab, läuft die alte Version weiter. Startet eine neue Version nicht richtig, nimmt der Talkboy nach dem nächsten Aus- und Einschalten wieder die alte. Sonst hilft das Kabel.
 - Das WLAN ist nur an, solange die Einstellungen es brauchen.
@@ -98,6 +98,6 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 
 Änderungen kommen als Pull Request. GitHub Actions führt dabei die Tests aus und baut die Firmware. Die gebaute Datei hängt am Lauf unter „Artifacts“, so lässt sie sich vor dem Merge ausprobieren.
 
-Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen.
+Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen (Form: `Test 6`).
 
 Die Tests laufen auch lokal mit `make -C tests` (Linux, macOS oder WSL).
