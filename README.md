@@ -18,6 +18,7 @@ Danach PowerShell schließen, neu öffnen und den Code holen:
 ```powershell
 git clone https://github.com/paul-learning/talkboy.git
 cd talkboy
+arduino-cli lib update-index                       # Liste der Bibliotheken laden
 ```
 
 Später holt `git pull` in diesem Ordner den neuesten Stand.
@@ -51,6 +52,7 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 
 ## Wenn etwas hakt
 
+- **`Bibliothek M5Unified ... nicht gefunden` oder `M5Unified.h: No such file or directory`:** `arduino-cli lib update-index` ausführen und noch mal bauen. Das kann auch nach einem `git pull` nötig sein, wenn sich die Versionen geändert haben.
 - **Kein COM-Anschluss:** Datenkabel statt Ladekabel nehmen. Sonst den CH9102-Treiber von https://docs.m5stack.com/en/core/Core2_v1.3 installieren.
 - **Anschluss belegt oder "Access denied":** Browser-Tab mit dem ESP Tool und offene Monitor-Fenster schließen.
 - **Aufspielen bricht ab:** in `talkboy/sketch.yaml` `UploadSpeed=921600` auf `UploadSpeed=115200` ändern und noch mal starten.
