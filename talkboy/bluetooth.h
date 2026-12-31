@@ -60,7 +60,7 @@ class Bluetooth {
   void aus() {
     if (_stand == BtStand::AUS) return;
     _versuche = 0;
-    trenneVerbindung();
+    if (verbunden()) trenneVerbindung();  // einen begonnenen Aufbau bricht das Abmelden selbst ab
     _wunsch = false;
     _profilAn = true;
     if (esp_a2d_source_deinit() == ESP_OK) warte(3000, [] { return !_profilAn; });
@@ -71,29 +71,28 @@ class Bluetooth {
     _warVerbunden = false;
     _laeuft = _befehlOffen = false;
     _puffer.leeren();
-    Serial.printf("[BT] aus, %u Bytes frei\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    speicherMelden("aus");
   }
 
-  // Dauert etwa 8 Sekunden, bei Geraeten ohne sofortigen Namen etwas laenger
+  // Dauert etwa 8 Sekunden, bei Geraeten ohne sofortigen Namen bis zu 18
   bool suchen() {
     if (!an()) return false;
     _versuche = 0;
     warte(6000, [] { return _stand != BtStand::VERBINDET; });
     { std::lock_guard<std::mutex> l(_m); _gefunden.clear(); }
-    _suchEnden = 0;
+    _suchtFertig = false;
     if (esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 6, 0) != ESP_OK) {
       fehler = "Suche klappt nicht";
       return false;
     }
-    // Das erste Ende meldet die Suche selbst, das zweite kommt nach dem Abfragen fehlender Namen
-    const bool fertig = warte(12000, [] { return _suchEnden > 0; });
-    if (fertig) warte(6000, [] { return _suchEnden > 1 || alleBenannt(); });
+    // Das Ende wird erst gemeldet, wenn auch fehlende Namen abgefragt sind. Das kann je Geraet 5 Sekunden dauern,
+    // auch bei fremden Handys. Nach der eigentlichen Suche reicht es deshalb, wenn alle Lautsprecher einen Namen haben.
+    if (!warte(8000, [] { return _suchtFertig.load(); })) warte(10000, [] { return _suchtFertig || alleBenannt(); });
     esp_bt_gap_cancel_discovery();
     { std::lock_guard<std::mutex> l(_m); geraete = _gefunden; }
     geraeteOrdnen(geraete, _gibtEs ? &_gemerkt : nullptr);
     Serial.printf("[BT] Suche: %u Audio-Geraete\n", (unsigned)geraete.size());
-    if (!fertig) fehler = "Suche klappt nicht";
-    return fertig;
+    return true;
   }
 
   // Verbindet und merkt sich das Geraet erst, wenn es geklappt hat
@@ -116,7 +115,7 @@ class Bluetooth {
     }
     if (!gut) {
       trenneVerbindung();
-      if (_gibtEs) setzeZiel(_gemerkt.adresse);
+      setzeZiel(erwartet());
       fehler = "Verbinden klappt nicht";
       return false;
     }
@@ -219,10 +218,10 @@ class Bluetooth {
   // Von beiden Seiten benutzt
   static inline std::mutex _m;                     // fuer _gefunden und _ziel
   static inline std::vector<BtGeraet> _gefunden;
-  static inline BtAdresse _ziel{};                 // nur dieses Geraet darf sich verbinden
+  static inline BtAdresse _ziel{};                 // nur dieses Geraet darf sich verbinden, lauter Nullen = keins
   static inline std::atomic<BtStand> _stand{BtStand::AUS};
-  static inline std::atomic<bool> _profilAn{false}, _abgelehnt{false}, _laeuft{false}, _befehlOffen{false};
-  static inline std::atomic<int> _suchEnden{0}, _stille{0};
+  static inline std::atomic<bool> _profilAn{false}, _abgelehnt{false}, _laeuft{false}, _befehlOffen{false}, _suchtFertig{false};
+  static inline std::atomic<int> _stille{0};
   static inline std::atomic<float> _pegel{0};
   static inline Tonpuffer _puffer;
 
@@ -234,13 +233,26 @@ class Bluetooth {
     return true;
   }
 
+  // Das WLAN-Update braucht danach zwei Stuecke von gut 16 KB am Stueck
+  static void speicherMelden(const char* was) {
+    constexpr uint32_t ART = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    Serial.printf("[BT] %s, %u Bytes frei, groesstes Stueck %u\n", was, (unsigned)heap_caps_get_free_size(ART),
+                  (unsigned)heap_caps_get_largest_free_block(ART));
+  }
+
   static bool alleBenannt() {
     std::lock_guard<std::mutex> l(_m);
     return std::all_of(_gefunden.begin(), _gefunden.end(), [](const BtGeraet& g) { return g.name[0]; });
   }
 
   static void setzeZiel(const BtAdresse& a) { std::lock_guard<std::mutex> l(_m); _ziel = a; }
-  static bool istZiel(const uint8_t* a) { std::lock_guard<std::mutex> l(_m); return !memcmp(a, _ziel.data(), _ziel.size()); }
+  static bool istZiel(const uint8_t* a) {
+    std::lock_guard<std::mutex> l(_m);
+    return _ziel != BtAdresse{} && !memcmp(a, _ziel.data(), _ziel.size());
+  }
+
+  // Wer sich von selbst verbinden darf: der gemerkte Lautsprecher, ausser er ist von Hand getrennt
+  BtAdresse erwartet() const { return _gibtEs && _gewollt ? _gemerkt.adresse : BtAdresse{}; }
 
   bool an() {
     if (_stand != BtStand::AUS) return true;
@@ -260,10 +272,10 @@ class Bluetooth {
                      warte(3000, [] { return _profilAn.load(); });
     _stand = BtStand::GETRENNT;
     if (!gut) { aus(); return false; }
-    if (_gibtEs) setzeZiel(_gemerkt.adresse);
+    setzeZiel(erwartet());
     // Der gemerkte Lautsprecher darf sich beim Einschalten von selbst melden, gefunden wird der Talkboy nicht
     esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
-    Serial.printf("[BT] an, %u Bytes frei\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    speicherMelden("an");
     return true;
   }
 
@@ -272,12 +284,15 @@ class Bluetooth {
     esp_bd_addr_t a;
     memcpy(a, adresse.data(), sizeof(a));
     _verbindetSeit = millis();
-    _stand = BtStand::VERBINDET;
+    auto vorher = BtStand::GETRENNT;
+    if (!_stand.compare_exchange_strong(vorher, BtStand::VERBINDET)) return;  // er hat sich gerade selbst gemeldet
     if (esp_a2d_source_connect(a) != ESP_OK) _stand = BtStand::GETRENNT;
   }
 
   void trenneVerbindung() {
-    if (_stand != BtStand::VERBINDET && _stand != BtStand::VERBUNDEN) return;
+    // Ein Aufbau laesst sich nicht abbrechen, er endet nach gut 5 Sekunden von selbst
+    if (_stand == BtStand::VERBINDET && !warte(6000, [] { return _stand != BtStand::VERBINDET; })) _stand = BtStand::GETRENNT;
+    if (!verbunden()) return;
     esp_bd_addr_t a;
     { std::lock_guard<std::mutex> l(_m); memcpy(a, _ziel.data(), sizeof(a)); }
     esp_a2d_source_disconnect(a);
@@ -308,7 +323,7 @@ class Bluetooth {
     switch (ereignis) {
       case ESP_BT_GAP_DISC_RES_EVT: gefunden(p->disc_res.bda, p->disc_res.prop, p->disc_res.num_prop); break;
       case ESP_BT_GAP_DISC_STATE_CHANGED_EVT:
-        if (p->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STOPPED) ++_suchEnden;
+        if (p->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STOPPED) _suchtFertig = true;
         break;
       case ESP_BT_GAP_AUTH_CMPL_EVT:
         if (p->auth_cmpl.stat != ESP_BT_STATUS_SUCCESS && istZiel(p->auth_cmpl.bda)) _abgelehnt = true;

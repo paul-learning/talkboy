@@ -158,6 +158,7 @@ static void blaettere(int schritt) {
 
 static void starteAufnahme() {
   // Mikrofon und Lautsprecher teilen sich im Core2 eine Leitung, nur eins darf laufen
+  if (m.ueberBluetooth) bt.tonStopp();  // sonst waere der Rest der Wiedergabe mit auf der Aufnahme
   M5.Speaker.stop();
   M5.Speaker.end();
   if (!M5.Mic.begin()) {

@@ -57,14 +57,14 @@ Ab Test 5 holt sich der Talkboy neue Versionen selbst. Test 5 muss dafür einmal
 ## Bluetooth-Lautsprecher
 
 1. Lautsprecher oder Kopfhörer in den Koppelmodus schalten.
-2. Zahnrad antippen, dann bei Bluetooth auf „Verbinden“. Die Suche dauert etwa 10 Sekunden.
+2. Zahnrad antippen, dann bei Bluetooth auf „Verbinden“. Die Suche dauert etwa 8 bis 20 Sekunden.
 3. Den Lautsprecher in der Liste antippen. Ist er verbunden, wird die Zeile gelb, und auf der Hauptseite steht „BT“ über der Lautstärke.
 
 - Der Talkboy merkt sich einen Lautsprecher und verbindet sich beim Einschalten von selbst. Noch einmal antippen trennt ihn, „Vergessen“ entfernt ihn.
 - Aufgenommen wird immer mit dem eingebauten Mikrofon. Ohne Verbindung spielt der eingebaute Lautsprecher.
 - Der Ton kommt über Bluetooth etwas verzögert.
 - WLAN und Bluetooth sind nie gleichzeitig an. Für WLAN-Suche und Update wird der Lautsprecher kurz getrennt und danach wieder verbunden.
-- Nach einem Absturz bleibt Bluetooth beim nächsten Start aus, bis du es in den Einstellungen wieder verbindest oder das Gerät aus- und einschaltest.
+- Nach einem Absturz bleibt Bluetooth beim nächsten Start erst einmal aus. Aus- und Einschalten oder ein Tipp auf den Lautsprecher in den Einstellungen verbindet ihn wieder.
 
 ## Nur die fertige Datei aufspielen
 
