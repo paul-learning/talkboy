@@ -11,11 +11,12 @@ static constexpr int RATE = 16000;  // Abtastrate in Hz
 enum Effekt : uint8_t { FX_NORMAL, FX_TIEF, FX_HOCH, FX_ROBOTER, FX_ECHO, FX_ANZAHL };
 
 // Begrenzt weich statt hart zu uebersteuern. Ein- und Ausgang: -1..1
-static inline float weichBegrenzen(float x) {
+// Bis zum Knie bleibt der Ton unveraendert.
+static inline float weichBegrenzen(float x, float knie = 0.7f) {
   float a = fabsf(x);
-  if (a <= 0.7f) return x;
-  float t = (a - 0.7f) / 0.3f;
-  a = 0.7f + 0.3f * t / (1.0f + t);
+  if (a <= knie) return x;
+  float t = (a - knie) / (1.0f - knie);
+  a = knie + (1.0f - knie) * t / (1.0f + t);
   return x < 0 ? -a : a;
 }
 
