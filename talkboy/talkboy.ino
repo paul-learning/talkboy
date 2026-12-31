@@ -1,11 +1,12 @@
-// Talkboy, Testversion 4 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
+// Talkboy, Testversion 5 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
 //
 // Diese Datei steuert den Ablauf. Der Rest ist aufgeteilt:
 //   modell.h    Zustand            regler.h    Rechenregeln der Bedienung
 //   anzeige.h   Zeichnen           layout.h    Lage der Tasten
 //   speicher.h  SD-Karte           wav.h       Dateiformat
 //   effekte.h   Klangeffekte       lautheit.h  lauterer Klang
-//   tastatur.h  Eingabe von Namen
+//   tastatur.h  Eingabe von Text    netz.h      WLAN und Updates
+//   wlan.h      gefundene WLANs     version.h   Versionen vergleichen
 #include <Arduino.h>
 #include <SPI.h>
 #include <SD.h>
@@ -15,20 +16,27 @@
 #include "lautheit.h"
 #include "layout.h"
 #include "modell.h"
+#include "netz.h"
 #include "regler.h"
 #include "speicher.h"
 #include "tastatur.h"
 
-static constexpr const char* VERSION = "Test 4";
+static constexpr const char* VERSION = "Test 5";
 static constexpr size_t MAX_SEKUNDEN = 60;
 static constexpr size_t MAX_N = RATE * MAX_SEKUNDEN;
 static constexpr size_t MIN_N = RATE * 4 / 10;  // kuerzer gilt als "nur angetippt"
 static constexpr size_t REC_BLOCK = 512;
 static constexpr size_t PLAY_BLOCK = 768;
 
+// TLS braucht mehr Stapel als die ueblichen 8 KB
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+// Ein Update gilt erst als gut, wenn setup() durchgelaufen ist, siehe updateBestaetigen()
+extern "C" bool verifyRollbackLater() { return true; }
+
 static Modell m;
 static Speicher sd;
-static Anzeige anzeige(m, sd);
+static Netz netz;
+static Anzeige anzeige(m, sd, netz, VERSION);
 static Abspieler player;
 static Lautheit lautheit;
 
@@ -383,6 +391,120 @@ static void tastaturTippen(int x, int y) {
   }
 }
 
+// ---------- Einstellungen ----------
+
+static void oeffneEinstellungen() {
+  if (m.zustand == Zustand::ABSPIELEN) stoppe();
+  zeigeSeite(Seite::EINSTELLUNGEN);
+}
+
+static void sucheWlan() {
+  anzeige.hinweis("Suche WLAN...");
+  const bool gut = netz.suchen();
+  m.wlanAb = 0;
+  zeigeSeite(Seite::WLAN);
+  if (!gut) meldung("Suche klappt nicht");
+}
+
+static void richteWlanEin() {
+  anzeige.hinweis("Verbinde...");
+  const bool offen = netz.netze[m.wlanWahl].offen;
+  if (netz.einrichten(netz.netze[m.wlanWahl].name, offen ? "" : m.passwort)) {
+    netz.aus();
+    m.passwort[0] = 0;
+    zeigeSeite(Seite::EINSTELLUNGEN);
+    meldung("WLAN eingerichtet");
+  } else {
+    zeigeSeite(offen ? Seite::WLAN : Seite::PASSWORT);  // das Passwort bleibt zum Ausbessern stehen
+    meldung(netz.fehler);
+  }
+}
+
+static void wlanTippen(int x, int y) {
+  if (F_W_ZURUECK.trifft(x, y)) { netz.aus(); zeigeSeite(Seite::EINSTELLUNGEN); return; }
+  if (F_W_SUCHEN.trifft(x, y)) { sucheWlan(); return; }
+  if (F_W_VERGESSEN.trifft(x, y)) {
+    if (!netz.name[0]) return;
+    netz.vergessen();
+    zeigeSeite(Seite::WLAN);
+    meldung("WLAN vergessen");
+    return;
+  }
+  const int anzahl = (int)netz.netze.size();
+  const int schritt = F_HOCH.trifft(x, y) ? -1 : F_RUNTER.trifft(x, y) ? 1 : 0;
+  if (schritt) {
+    const int neu = listeBlaettern(m.wlanAb, schritt, LISTE_ZEILEN, anzahl);
+    if (neu != m.wlanAb) { m.wlanAb = neu; zeigeSeite(Seite::WLAN); }
+    return;
+  }
+  for (int i = 0; i < LISTE_ZEILEN; ++i) {
+    if (!listenFeld(i).trifft(x, y) || m.wlanAb + i >= anzahl) continue;
+    m.wlanWahl = m.wlanAb + i;
+    m.passwort[0] = 0;
+    m.ebene = Ebene::KLEIN;
+    if (netz.netze[m.wlanWahl].offen) richteWlanEin();
+    else zeigeSeite(Seite::PASSWORT);
+    return;
+  }
+}
+
+static void passwortTippen(int x, int y) {
+  if (F_P_ABBRUCH.trifft(x, y)) { m.passwort[0] = 0; zeigeSeite(Seite::WLAN); return; }
+  if (F_P_BUCHSTABEN.trifft(x, y)) { m.ebene = ebeneBuchstaben(m.ebene); zeigeSeite(Seite::PASSWORT); return; }
+  if (F_P_ZEICHEN.trifft(x, y)) { m.ebene = ebeneZeichen(m.ebene); zeigeSeite(Seite::PASSWORT); return; }
+  if (F_P_FERTIG.trifft(x, y)) {
+    if (strlen(m.passwort) >= PASSWORT_MIN) richteWlanEin();
+    else meldung("Mindestens 8 Zeichen");
+    return;
+  }
+  for (int i = 0; i < TASTEN_ANZAHL; ++i) {
+    const char c = passwortZeichen(i, m.ebene);
+    if (!c || !tastenFeld(i).trifft(x, y)) continue;
+    passwortEingeben(m.passwort, c);
+    meldungBis = 0;
+    anzeige.passwort();
+    return;
+  }
+}
+
+static void sucheUpdate() {
+  anzeige.hinweis("Suche Update...");
+  m.neuerTag[0] = 0;
+  if (!netz.verbinden() || !netz.neuesterTag(m.neuerTag)) {
+    m.update = UpdateStand::FEHLER;
+  } else {
+    char version[TAG_LAENGE + 1];
+    versionAusTag(m.neuerTag, version);
+    m.update = istNeuer(version, VERSION)   ? UpdateStand::NEU
+               : istNeuer(VERSION, version) ? UpdateStand::VORAUS
+                                            : UpdateStand::AKTUELL;
+  }
+  zeigeSeite(Seite::UPDATE);
+}
+
+static void installiereUpdate() {
+  anzeige.updateStart();
+  if (netz.verbinden() && netz.installieren(m.neuerTag, [](int prozent) { anzeige.updateFortschritt(prozent); })) {
+    netz.aus();
+    anzeige.hinweis("Fertig, starte neu...");
+    delay(1000);
+    ESP.restart();
+  }
+  m.update = UpdateStand::FEHLER;
+  zeigeSeite(Seite::UPDATE);
+}
+
+static void updateTippen(int x, int y) {
+  if (F_SD_LINKS.trifft(x, y)) { netz.aus(); zeigeSeite(Seite::EINSTELLUNGEN); }
+  else if (F_SD_RECHTS.trifft(x, y) && m.update != UpdateStand::VORAUS) m.update == UpdateStand::FEHLER ? sucheUpdate() : installiereUpdate();
+}
+
+static void einstellungenTippen(int x, int y) {
+  if (F_E_ZURUECK.trifft(x, y)) zeigeSeite(Seite::HAUPT);
+  else if (F_E_WLAN.trifft(x, y)) sucheWlan();
+  else if (F_E_UPDATE.trifft(x, y)) netz.name[0] ? sucheUpdate() : meldung("Erst WLAN einrichten");
+}
+
 // ---------- Eingaben ----------
 
 static void hauptseiteTippen(int x, int y) {
@@ -401,6 +523,7 @@ static void hauptseiteTippen(int x, int y) {
     zeigeSeite(Seite::SD);
     return;
   }
+  if (F_EINSTELLUNGEN.trifft(x, y)) { oeffneEinstellungen(); return; }
   if (F_LISTE.trifft(x, y) || F_INFO.trifft(x, y)) oeffneListe();
 }
 
@@ -410,6 +533,10 @@ static void tippen(int x, int y) {
     case Seite::SD: sdSeiteTippen(x, y); break;
     case Seite::LISTE: listeTippen(x, y); break;
     case Seite::TASTATUR: tastaturTippen(x, y); break;
+    case Seite::EINSTELLUNGEN: einstellungenTippen(x, y); break;
+    case Seite::WLAN: wlanTippen(x, y); break;
+    case Seite::PASSWORT: passwortTippen(x, y); break;
+    case Seite::UPDATE: updateTippen(x, y); break;
   }
 }
 
@@ -432,7 +559,7 @@ void setup() {
   if (M5.Display.width() < M5.Display.height()) M5.Display.setRotation(M5.Display.getRotation() ^ 1);
   M5.Display.setBrightness(140);
   M5.Speaker.setVolume(lautsprecherWert(m.lautstaerke));
-  anzeige.startbild(VERSION);
+  anzeige.startbild();
   Serial.printf("\nTalkboy %s, Board %d, PSRAM %u\n", VERSION, (int)M5.getBoard(), (unsigned)ESP.getPsramSize());
 
   audio = (int16_t*)heap_caps_malloc(MAX_N * sizeof(int16_t), MALLOC_CAP_SPIRAM);
@@ -443,11 +570,16 @@ void setup() {
     while (true) delay(1000);
   }
 
+  netz.laden();
   sd.pruefen();
   delay(600);
   if (sd.ok()) {
     m.auswahl = (int)sd.aufnahmen.size() - 1;
     ladeDaten();
+  }
+  if (updateBestaetigen()) {
+    anzeige.hinweis("Update installiert");
+    delay(1500);
   }
   zeigeSeite(sd.ok() ? Seite::HAUPT : Seite::SD);
 }

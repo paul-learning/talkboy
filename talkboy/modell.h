@@ -3,10 +3,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "effekte.h"
+#include "tastatur.h"
+#include "version.h"
 #include "wav.h"
 
 enum class Zustand : uint8_t { BEREIT, AUFNAHME, ABSPIELEN };
-enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR };
+enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR, EINSTELLUNGEN, WLAN, PASSWORT, UPDATE };
+enum class UpdateStand : uint8_t { AKTUELL, NEU, VORAUS, FEHLER };  // VORAUS: neuer als GitHub
 
 struct Modell {
   Zustand zustand = Zustand::BEREIT;
@@ -24,4 +27,12 @@ struct Modell {
   bool loeschFrage = false;  // wartet auf die Bestaetigung zum Loeschen
   char eingabe[NAME_LAENGE + 1] = "";  // Text auf der Tastatur
   bool ziffern = false;      // Tastatur zeigt Ziffern statt Buchstaben
+
+  // Einstellungen
+  int wlanAb = 0;            // erste sichtbare Zeile der WLAN-Liste
+  int wlanWahl = -1;         // angetipptes WLAN, Index in Netz::netze
+  char passwort[PASSWORT_MAX + 1] = "";
+  Ebene ebene = Ebene::KLEIN;  // was die Passwort-Tastatur gerade zeigt
+  UpdateStand update = UpdateStand::AKTUELL;
+  char neuerTag[TAG_LAENGE + 1] = "";  // neueste Version auf GitHub, leer = unbekannt
 };

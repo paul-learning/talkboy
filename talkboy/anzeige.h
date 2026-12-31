@@ -4,6 +4,7 @@
 #include <M5Unified.h>
 #include "layout.h"
 #include "modell.h"
+#include "netz.h"
 #include "regler.h"
 #include "speicher.h"
 #include "tastatur.h"
@@ -19,12 +20,13 @@ static constexpr uint16_t C_BG = farbe(0x14171C), C_FELD = farbe(0x2A3038), C_TE
 
 class Anzeige {
  public:
-  Anzeige(const Modell& modell, const Speicher& speicher) : _m(modell), _sd(speicher) {}
+  Anzeige(const Modell& modell, const Speicher& speicher, const Netz& netz, const char* version)
+      : _m(modell), _sd(speicher), _netz(netz), _version(version) {}
 
-  void startbild(const char* version) {
+  void startbild() {
     M5.Display.fillScreen(C_BG);
     text("Talkboy", 160, 90, C_GELB, C_BG, &fonts::DejaVu40, middle_center);
-    text(version, 160, 130, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    text(_version, 160, 130, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
     text("Teste SD-Karte...", 160, 170, C_TEXT, C_BG, &fonts::DejaVu12, middle_center);
   }
 
@@ -40,6 +42,10 @@ class Anzeige {
       case Seite::SD: sdSeite(); break;
       case Seite::LISTE: _m.loeschFrage ? loeschFrage() : listenSeite(); break;
       case Seite::TASTATUR: tastatur(); break;
+      case Seite::EINSTELLUNGEN: einstellungen(); break;
+      case Seite::WLAN: wlanSeite(); break;
+      case Seite::PASSWORT: passwortSeite(); break;
+      case Seite::UPDATE: updateSeite(); break;
     }
   }
 
@@ -47,6 +53,9 @@ class Anzeige {
   void meldung(const char* s) {
     if (_m.seite == Seite::HAUPT) s ? infoText(s, C_GELB) : info();
     else if (_m.seite == Seite::LISTE && !_m.loeschFrage) listenKopf(s);
+    else if (_m.seite == Seite::EINSTELLUNGEN) einstellungenKopf(s);
+    else if (_m.seite == Seite::WLAN) wlanKopf(s);
+    else if (_m.seite == Seite::PASSWORT) s ? knopf(F_EINGABE, s, C_BG, C_GELB, &fonts::DejaVu18) : passwort();
   }
 
   // Nach Start und Ende des Abspielens
@@ -71,15 +80,14 @@ class Anzeige {
   void kopf() {
     auto& d = M5.Display;
     d.fillRect(0, 0, BREITE, 30, C_BG);
-    char s[40];
-    if (_sd.ok()) snprintf(s, sizeof(s), "SD ok  %.0f GB", _sd.groesseGB);
-    else snprintf(s, sizeof(s), "SD-Fehler");
     d.fillCircle(12, 15, 5, _sd.ok() ? C_GRUEN : C_ROT);
-    text(s, 24, 15, C_TEXT, C_BG, &fonts::DejaVu12, middle_left);
+    text(_sd.ok() ? "SD ok" : "SD-Fehler", 21, 15, C_TEXT, C_BG, &fonts::DejaVu12, middle_left);
     knopf({F_LISTE.x, F_LISTE.y + 2, F_LISTE.w, F_LISTE.h - 3}, "Aufnahmen", C_FELD, _sd.listeOffen() ? C_TEXT : C_GRAU,
           &fonts::DejaVu12);
+    zahnrad({F_EINSTELLUNGEN.x, F_EINSTELLUNGEN.y + 2, F_EINSTELLUNGEN.w, F_EINSTELLUNGEN.h - 3});
     int akku = M5.Power.getBatteryLevel();
     if (akku < 0) return;
+    char s[16];
     snprintf(s, sizeof(s), "Akku %d%%", akku);
     text(s, 314, 15, C_GRAU, C_BG, &fonts::DejaVu12, middle_right);
   }
@@ -305,13 +313,7 @@ class Anzeige {
   void tastatur() {
     M5.Display.fillScreen(C_BG);
     eingabe();
-    for (int i = 0; i < TASTEN_ANZAHL; ++i) {
-      const char c = tastenZeichen(i, _m.ziffern);
-      if (!c) continue;
-      const char s[2] = {c, 0};
-      knopf(tastenFeld(i), c == TASTE_ZURUECK ? "<-" : c == ' ' ? "leer" : s, C_FELD, C_TEXT,
-            c == TASTE_ZURUECK || c == ' ' ? &fonts::DejaVu12 : &fonts::DejaVu18);
-    }
+    tasten28([&](int i) { return tastenZeichen(i, _m.ziffern); });
     knopf(F_T_ABBRUCH, "Abbrechen", C_FELD, C_TEXT, &fonts::DejaVu12);
     knopf(F_T_ZIFFERN, _m.ziffern ? "ABC" : "123", C_FELD, C_TEXT, &fonts::DejaVu18);
     knopf(F_T_FERTIG, "Fertig", C_GRUEN, C_TEXT, &fonts::DejaVu18);
@@ -323,9 +325,163 @@ class Anzeige {
     knopf(F_EINGABE, s, C_TEXT, C_BG, &fonts::DejaVu18);
   }
 
+  // ---------- Einstellungen ----------
+
+  void einstellungen() {
+    M5.Display.fillScreen(C_BG);
+    einstellungenKopf();
+    const bool da = _netz.name[0];
+    char s[SSID_LAENGE + 1];
+    nameAnzeigen(_netz.name, s);
+    text("WLAN", 10, 52, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
+    textBis(da ? s : "Nicht eingerichtet", 10, 80, F_E_WLAN.x - 16, C_TEXT, C_BG, da ? &fonts::DejaVu18 : &fonts::DejaVu12);
+    knopf(F_E_WLAN, da ? "Aendern" : "Einrichten", da ? C_FELD : C_GRUEN, C_TEXT, &fonts::DejaVu12);
+    text("Version", 10, 118, C_GRAU, C_BG, &fonts::DejaVu12, top_left);
+    text(_version, 10, 146, C_TEXT, C_BG, &fonts::DejaVu18, middle_left);
+    knopf(F_E_UPDATE, "Update suchen", da ? C_GRUEN : C_FELD, da ? C_TEXT : C_GRAU, &fonts::DejaVu12);
+    knopf(F_E_ZURUECK, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu18);
+  }
+
+  void wlanSeite() {
+    M5.Display.fillScreen(C_BG);
+    wlanKopf();
+    if (_netz.netze.empty()) text("Kein WLAN gefunden", 132, 108, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    for (int i = 0; i < LISTE_ZEILEN; ++i) wlanZeile(i);
+    pfeil(F_HOCH, -1, _m.wlanAb > 0);
+    pfeil(F_RUNTER, 1, _m.wlanAb + LISTE_ZEILEN < (int)_netz.netze.size());
+    knopf(F_W_ZURUECK, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_W_SUCHEN, "Neu suchen", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_W_VERGESSEN, "Vergessen", C_FELD, _netz.name[0] ? C_TEXT : C_BG, &fonts::DejaVu12);
+  }
+
+  void passwortSeite() {
+    M5.Display.fillScreen(C_BG);
+    passwort();
+    tasten28([&](int i) { return passwortZeichen(i, _m.ebene); });
+    knopf(F_P_ABBRUCH, "Abbruch", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_P_BUCHSTABEN, _m.ebene == Ebene::KLEIN ? "ABC" : "abc", C_FELD, C_TEXT, &fonts::DejaVu18);
+    knopf(F_P_ZEICHEN, _m.ebene == Ebene::ZIFFERN ? "$%<" : "123", C_FELD, C_TEXT, &fonts::DejaVu18);
+  }
+
+  // Eingabefeld und "Fertig", das erst ab der Mindestlaenge gruen wird
+  void passwort() {
+    auto& d = M5.Display;
+    const Feld& f = F_EINGABE;
+    knopf(f, "", C_TEXT, C_BG, &fonts::DejaVu18);
+    if (_m.passwort[0]) {
+      // Zu lange Passwoerter zeigen ihr Ende, dort wird getippt
+      char s[PASSWORT_MAX + 2];
+      snprintf(s, sizeof(s), "%s_", _m.passwort);
+      const char* p = s;
+      d.setFont(&fonts::DejaVu18);
+      while (p[1] && d.textWidth(p) > f.w - 16) ++p;
+      text(p, f.x + 8, f.y + f.h / 2, C_BG, C_TEXT, &fonts::DejaVu18, middle_left);
+    } else {
+      char name[SSID_LAENGE + 1], s[SSID_LAENGE + 16];
+      nameAnzeigen(_netz.netze[_m.wlanWahl].name, name);
+      snprintf(s, sizeof(s), "Passwort: %s", name);
+      textBis(s, f.x + 8, f.y + f.h / 2, f.x + f.w - 8, C_FELD, C_TEXT, &fonts::DejaVu12);
+    }
+    const bool lang = strlen(_m.passwort) >= PASSWORT_MIN;
+    knopf(F_P_FERTIG, "Fertig", lang ? C_GRUEN : C_FELD, lang ? C_TEXT : C_GRAU, &fonts::DejaVu12);
+  }
+
+  void updateSeite() {
+    M5.Display.fillScreen(C_BG);
+    text("Update", 10, 10, C_TEXT, C_BG, &fonts::DejaVu24, top_left);
+    char version[TAG_LAENGE + 1], neu[48], alt[48];
+    versionAusTag(_m.neuerTag, version);
+    snprintf(neu, sizeof(neu), "%s ist da", version);
+    snprintf(alt, sizeof(alt), "Installiert: %s", _version);
+    const bool gibtEs = _m.update == UpdateStand::NEU, fehler = _m.update == UpdateStand::FEHLER,
+               voraus = _m.update == UpdateStand::VORAUS;
+    text(fehler ? _netz.fehler : gibtEs ? neu : voraus ? "Neuer als auf GitHub" : "Alles aktuell", 10, 50, fehler || gibtEs ? C_GELB : farbe(0x4CD486), C_BG,
+         &fonts::DejaVu18, top_left);
+    text(alt, 10, 84, C_TEXT, C_BG, &fonts::DejaVu12, top_left);
+    if (gibtEs) text("Aufnahmen auf der SD-Karte bleiben.", 10, 108, C_TEXT, C_BG, &fonts::DejaVu12, top_left);
+    if (_m.audioLen && _m.auswahl < 0 && !fehler && !voraus) {
+      text("Achtung: Die letzte Aufnahme ist nicht", 10, 132, C_GELB, C_BG, &fonts::DejaVu12, top_left);
+      text("gespeichert und geht dabei verloren.", 10, 152, C_GELB, C_BG, &fonts::DejaVu12, top_left);
+    }
+    knopf(F_SD_LINKS, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu18);
+    if (voraus) return;  // sonst wuerde "Neu laden" eine aeltere Version holen
+    knopf(F_SD_RECHTS, fehler ? "Nochmal" : gibtEs ? "Installieren" : "Neu laden", gibtEs ? C_GRUEN : C_FELD, C_TEXT,
+          &fonts::DejaVu18);
+  }
+
+  void updateStart() {
+    hinweis("Lade Update...");
+    text("Bitte nicht ausschalten", 160, 190, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    updateFortschritt(0);
+  }
+
+  void updateFortschritt(int prozent) {
+    M5.Display.fillRect(40, 146, prozent * 240 / 100, 12, C_GRUEN);
+    M5.Display.fillRect(40 + prozent * 240 / 100, 146, 240 - prozent * 240 / 100, 12, C_FELD);
+  }
+
  private:
   const Modell& _m;
   const Speicher& _sd;
+  const Netz& _netz;
+  const char* _version;
+
+  static void titel(const char* normal, const char* meldung) {
+    M5.Display.fillRect(F_LISTE_KOPF.x, F_LISTE_KOPF.y, F_LISTE_KOPF.w, F_LISTE_KOPF.h, C_BG);
+    text(meldung ? meldung : normal, 10, 15, meldung ? C_GELB : C_TEXT, C_BG, &fonts::DejaVu18, middle_left);
+  }
+  static void einstellungenKopf(const char* meldung = nullptr) { titel("Einstellungen", meldung); }
+  static void wlanKopf(const char* meldung = nullptr) { titel("WLAN auswaehlen", meldung); }
+
+  void wlanZeile(int zeile) {
+    const int index = _m.wlanAb + zeile;
+    if (index >= (int)_netz.netze.size()) return;
+    const WlanNetz& n = _netz.netze[index];
+    const Feld f = listenFeld(zeile);
+    const bool an = !strcmp(n.name, _netz.name);
+    const uint16_t bg = an ? C_GELB : C_FELD, fg = an ? C_BG : C_TEXT;
+    M5.Display.fillRoundRect(f.x, f.y, f.w, f.h, 8, bg);
+    char s[SSID_LAENGE + 1];
+    nameAnzeigen(n.name, s);
+    textBis(s, f.x + 10, f.y + f.h / 2, f.x + f.w - (n.offen ? 78 : 38), fg, bg, &fonts::DejaVu18);
+    if (n.offen) text("offen", f.x + f.w - 36, f.y + f.h / 2, an ? C_BG : C_GRAU, bg, &fonts::DejaVu12, middle_right);
+    const int balken = signalBalken(n.signal);
+    for (int i = 0; i < 4; ++i) {
+      const int h = 5 + i * 4;
+      M5.Display.fillRect(f.x + f.w - 30 + i * 6, f.y + 26 - h, 4, h, i < balken ? fg : an ? farbe(0xC79A2A) : C_BG);
+    }
+  }
+
+  // Die Tasten beider Tastaturen
+  template <typename Zeichen>
+  static void tasten28(Zeichen zeichen) {
+    for (int i = 0; i < TASTEN_ANZAHL; ++i) {
+      const char c = zeichen(i);
+      if (!c) continue;
+      const char s[2] = {c, 0};
+      knopf(tastenFeld(i), c == TASTE_ZURUECK ? "<-" : c == ' ' ? "leer" : s, C_FELD, C_TEXT,
+            c == TASTE_ZURUECK || c == ' ' ? &fonts::DejaVu12 : &fonts::DejaVu18);
+    }
+  }
+
+  static void zahnrad(const Feld& f) {
+    auto& d = M5.Display;
+    d.fillRoundRect(f.x, f.y, f.w, f.h, 8, C_FELD);
+    const int x = f.x + f.w / 2, y = f.y + f.h / 2;
+    for (int i = 0; i < 8; ++i) {
+      const float w = i * (float)M_PI / 4;
+      d.fillCircle(x + (int)lroundf(8 * cosf(w)), y + (int)lroundf(8 * sinf(w)), 2, C_TEXT);
+    }
+    d.fillCircle(x, y, 7, C_TEXT);
+    d.fillCircle(x, y, 3, C_FELD);
+  }
+
+  // Linksbuendig und mittig zur Hoehe y, rechts bei xBis abgeschnitten
+  static void textBis(const char* s, int x, int y, int xBis, uint16_t fg, uint16_t bg, const lgfx::IFont* f) {
+    M5.Display.setClipRect(x, y - 14, xBis - x, 28);
+    text(s, x, y, fg, bg, f, middle_left);
+    M5.Display.clearClipRect();
+  }
 
   static void text(const char* s, int x, int y, uint16_t fg, uint16_t bg, const lgfx::IFont* f, textdatum_t d) {
     M5.Display.setFont(f);

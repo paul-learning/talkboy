@@ -11,8 +11,9 @@ struct Feld {
 static constexpr int BREITE = 320, HOEHE = 240;
 
 // Hauptseite
-static constexpr Feld F_SD{0, 0, 126, 30};
-static constexpr Feld F_LISTE{130, 0, 104, 30};  // Knopf "Aufnahmen"
+static constexpr Feld F_SD{0, 0, 88, 30};
+static constexpr Feld F_LISTE{92, 0, 94, 30};  // Knopf "Aufnahmen"
+static constexpr Feld F_EINSTELLUNGEN{190, 0, 42, 30};  // Knopf mit dem Zahnrad
 static constexpr Feld F_ZURUECK{4, 34, 48, 38};
 static constexpr Feld F_INFO{56, 34, 208, 38};
 static constexpr Feld F_VOR{268, 34, 48, 38};
@@ -55,3 +56,19 @@ static constexpr Feld tastenFeld(int i) {
 static constexpr Feld F_T_ABBRUCH{4, 190, 100, 46};
 static constexpr Feld F_T_ZIFFERN{110, 190, 100, 46};
 static constexpr Feld F_T_FERTIG{216, 190, 100, 46};
+
+// Passwort: dieselben Tasten, aber vier Knoepfe darunter
+static constexpr Feld F_P_ABBRUCH{4, 190, 75, 46};
+static constexpr Feld F_P_BUCHSTABEN{83, 190, 75, 46};
+static constexpr Feld F_P_ZEICHEN{162, 190, 75, 46};
+static constexpr Feld F_P_FERTIG{241, 190, 75, 46};
+
+// Einstellungen
+static constexpr Feld F_E_WLAN{192, 48, 124, 50};
+static constexpr Feld F_E_UPDATE{192, 114, 124, 50};
+static constexpr Feld F_E_ZURUECK = F_SD_LINKS;
+
+// WLAN-Auswahl: Liste wie bei den Aufnahmen
+static constexpr Feld F_W_ZURUECK{4, 188, 100, 48};
+static constexpr Feld F_W_SUCHEN{110, 188, 100, 48};
+static constexpr Feld F_W_VERGESSEN{216, 188, 100, 48};

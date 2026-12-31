@@ -39,19 +39,30 @@ jobs:
             !~/.arduino15/staging
           key: arduino-${{ runner.os }}-${{ hashFiles('talkboy/sketch.yaml') }}
       - run: arduino-cli compile --output-dir build talkboy
-      # arduino-cli fuellt die Datei mit FF auf 16 MB auf, das Ende braucht niemand
-      - name: Datei zum Aufspielen packen
+      # talkboy.bin ist fuer das Kabel und enthaelt alles, talkboy-update.bin ist nur das Programm fuer das
+      # Update ueber WLAN. arduino-cli fuellt die grosse Datei mit FF auf 16 MB auf, das Ende braucht niemand
+      - name: Dateien zum Aufspielen packen
         run: |
           python3 - <<'PY'
+          import re
+          version = re.search(r'VERSION = "(.*)";', open("talkboy/talkboy.ino").read()).group(1)
+          # Nur solche Namen kann der Talkboy beim Update vergleichen, siehe version.h
+          assert re.fullmatch(r"[A-Z][a-z]* [0-9]+", version) and len(version) <= 20, f"VERSION {version!r} passt nicht"
           daten = open("build/talkboy.ino.merged.bin", "rb").read().rstrip(b"\xff")
           assert daten[0x1000] == 0xE9 and daten[0x10000] == 0xE9, "Bootloader oder Programm fehlt"
           open("talkboy.bin", "wb").write(daten)
-          print(len(daten), "Bytes")
+          programm = open("build/talkboy.ino.bin", "rb").read()
+          assert programm[0] == 0xE9 and daten[0x10000:] == programm.rstrip(b"\xff"), "Programm passt nicht"
+          assert len(programm) <= 0x640000, "Programm zu gross fuer das Update ueber WLAN"
+          open("talkboy-update.bin", "wb").write(programm)
+          print(len(daten), "und", len(programm), "Bytes")
           PY
       - uses: actions/upload-artifact@v7
         with:
           name: talkboy-firmware
-          path: talkboy.bin
+          path: |
+            talkboy.bin
+            talkboy-update.bin
           if-no-files-found: error
 
   # Nach dem Merge: Hat sich VERSION geaendert, entsteht ein Release mit der fertigen Datei
@@ -77,5 +88,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag gibt es schon, nichts zu tun"
           else
-            gh release create "$tag" talkboy.bin --target "$GITHUB_SHA" --title "Talkboy $version" --generate-notes
+            gh release create "$tag" talkboy.bin talkboy-update.bin --target "$GITHUB_SHA" --title "Talkboy $version" --generate-notes
           fi

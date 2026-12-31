@@ -4,6 +4,8 @@ Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchs
 
 Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Der Name steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Am PC geht das Umbenennen genauso, mit höchstens 12 Zeichen und ohne Umlaute. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
 
+Das Zahnrad oben öffnet die Einstellungen mit WLAN und Updates, siehe „Update über WLAN“.
+
 Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter.
 
 ## Einmalig einrichten (Windows, PowerShell)
@@ -40,6 +42,18 @@ Meldungen des Geräts ansehen (Ende mit Strg+C):
 arduino-cli monitor -p COM5 --config baudrate=115200
 ```
 
+## Update über WLAN
+
+Ab Test 5 holt sich der Talkboy neue Versionen selbst. Test 5 muss dafür einmal per Kabel drauf.
+
+1. Zahnrad antippen, dann „Einrichten“. WLAN auswählen und das Passwort eintippen.
+2. „Update suchen“ zeigt, ob es auf GitHub ein neueres Release gibt. Erst „Installieren“ lädt es und startet neu.
+
+- Es gehen WLANs mit 2,4 GHz und WPA2 oder WPA3 sowie offene ohne Anmeldeseite. Versteckte WLANs findet er nicht.
+- Name und Passwort liegen unverschlüsselt im internen Speicher des Geräts, nicht auf der SD-Karte und nicht auf GitHub. „Vergessen“ in der WLAN-Liste entfernt sie. Auch das Aufspielen von `talkboy.bin` per Kabel löscht sie, `arduino-cli compile --upload` nicht.
+- Bricht das Laden ab, läuft die alte Version weiter. Startet eine neue Version nicht richtig, nimmt der Talkboy nach dem nächsten Aus- und Einschalten wieder die alte. Sonst hilft das Kabel.
+- Das WLAN ist nur an, solange die Einstellungen es brauchen.
+
 ## Nur die fertige Datei aufspielen
 
 Braucht Python, aber keinen Compiler. Die Datei stammt aus dem neuesten [Release](https://github.com/paul-learning/talkboy/releases/latest):
@@ -69,11 +83,14 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 | `talkboy/anzeige.h` | alles, was gezeichnet wird | |
 | `talkboy/layout.h` | Lage der Tasten auf dem Bildschirm | ja |
 | `talkboy/regler.h` | Tempo, Lautstärke, Effektwahl, Blättern | ja |
-| `talkboy/tastatur.h` | Bildschirmtastatur für Namen | ja |
+| `talkboy/tastatur.h` | Bildschirmtastatur für Namen und WLAN-Passwörter | ja |
 | `talkboy/effekte.h` | Klang: Tempo, Tief, Hoch, Roboter, Echo | ja |
 | `talkboy/lautheit.h` | lauterer Klang für den kleinen Lautsprecher | ja |
 | `talkboy/wav.h` | Dateiformat und Dateinamen | ja |
 | `talkboy/speicher.h` | SD-Karte: Erkennung, Speichern, Laden, Umbenennen, Löschen | |
+| `talkboy/netz.h` | WLAN verbinden, Update suchen und installieren | |
+| `talkboy/wlan.h` | Liste der gefundenen WLANs | ja |
+| `talkboy/version.h` | Versionen vergleichen | ja |
 | `talkboy/sketch.yaml` | Board und feste Versionen | |
 | `tests/` | die Tests | |
 
@@ -81,6 +98,6 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 
 Änderungen kommen als Pull Request. GitHub Actions führt dabei die Tests aus und baut die Firmware. Die gebaute Datei hängt am Lauf unter „Artifacts“, so lässt sie sich vor dem Merge ausprobieren.
 
-Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin`.
+Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen (Form: `Test 6`).
 
 Die Tests laufen auch lokal mit `make -C tests` (Linux, macOS oder WSL).
