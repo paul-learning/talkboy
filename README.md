@@ -2,6 +2,8 @@
 
 Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchscreen. Aufnahmen landen als WAV auf der SD-Karte im Ordner `talkboy`. Ohne Karte bleibt die letzte Aufnahme bis zum Ausschalten im Speicher.
 
+Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Der Name steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Am PC geht das Umbenennen genauso, mit höchstens 12 Zeichen und ohne Umlaute. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
+
 Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter.
 
 ## Einmalig einrichten (Windows, PowerShell)
@@ -64,11 +66,12 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 | `talkboy/modell.h` | Zustand der Bedienung | |
 | `talkboy/anzeige.h` | alles, was gezeichnet wird | |
 | `talkboy/layout.h` | Lage der Tasten auf dem Bildschirm | ja |
-| `talkboy/regler.h` | Tempo, Lautstärke, Effektwahl | ja |
+| `talkboy/regler.h` | Tempo, Lautstärke, Effektwahl, Blättern | ja |
+| `talkboy/tastatur.h` | Bildschirmtastatur für Namen | ja |
 | `talkboy/effekte.h` | Klang: Tempo, Tief, Hoch, Roboter, Echo | ja |
 | `talkboy/lautheit.h` | lauterer Klang für den kleinen Lautsprecher | ja |
 | `talkboy/wav.h` | Dateiformat und Dateinamen | ja |
-| `talkboy/speicher.h` | SD-Karte: Erkennung, Speichern, Laden | |
+| `talkboy/speicher.h` | SD-Karte: Erkennung, Speichern, Laden, Umbenennen, Löschen | |
 | `talkboy/sketch.yaml` | Board und feste Versionen | |
 | `tests/` | die Tests | |
 

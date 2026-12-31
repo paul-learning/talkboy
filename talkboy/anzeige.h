@@ -6,6 +6,7 @@
 #include "modell.h"
 #include "regler.h"
 #include "speicher.h"
+#include "tastatur.h"
 
 static const char* const FX_NAME[FX_ANZAHL] = {"Normal", "Tief", "Hoch", "Robo", "Echo"};
 
@@ -33,6 +34,35 @@ class Anzeige {
     text(s, 160, 120, C_TEXT, C_BG, &fonts::DejaVu18, middle_center);
   }
 
+  void seite() {
+    switch (_m.seite) {
+      case Seite::HAUPT: hauptseite(); break;
+      case Seite::SD: sdSeite(); break;
+      case Seite::LISTE: _m.loeschFrage ? loeschFrage() : listenSeite(); break;
+      case Seite::TASTATUR: tastatur(); break;
+    }
+  }
+
+  // Kurze Meldung an der Stelle, die auf der aktuellen Seite dafuer vorgesehen ist, nullptr raeumt sie weg
+  void meldung(const char* s) {
+    if (_m.seite == Seite::HAUPT) s ? infoText(s, C_GELB) : info();
+    else if (_m.seite == Seite::LISTE && !_m.loeschFrage) listenKopf(s);
+  }
+
+  // Nach Start und Ende des Abspielens
+  void abspielStand() {
+    if (_m.seite == Seite::HAUPT) { info(); tasten(); }
+    else if (_m.seite == Seite::LISTE) { listenZeile(_m.markiert); listenPlay(); }
+  }
+
+  void abspielFortschritt(float anteil) {
+    if (_m.seite == Seite::HAUPT) { balken(anteil, C_GRUEN); return; }
+    const int zeile = _m.markiert - _m.listeAb;
+    if (_m.seite != Seite::LISTE || zeile < 0 || zeile >= LISTE_ZEILEN) return;
+    const Feld f = listenFeld(zeile);
+    M5.Display.fillRect(f.x + 8, f.y + f.h - 6, (int)(constrain(anteil, 0.0f, 1.0f) * (f.w - 16)), 4, C_GRUEN);
+  }
+
   void hauptseite() {
     M5.Display.fillScreen(C_BG);
     kopf(); info(); effekte(); tempo(); lautstaerke(); tasten();
@@ -43,9 +73,11 @@ class Anzeige {
     d.fillRect(0, 0, BREITE, 30, C_BG);
     char s[40];
     if (_sd.ok()) snprintf(s, sizeof(s), "SD ok  %.0f GB", _sd.groesseGB);
-    else snprintf(s, sizeof(s), "SD-Fehler: tippen");
+    else snprintf(s, sizeof(s), "SD-Fehler");
     d.fillCircle(12, 15, 5, _sd.ok() ? C_GRUEN : C_ROT);
     text(s, 24, 15, C_TEXT, C_BG, &fonts::DejaVu12, middle_left);
+    knopf({F_LISTE.x, F_LISTE.y + 2, F_LISTE.w, F_LISTE.h - 3}, "Aufnahmen", C_FELD, _sd.listeOffen() ? C_TEXT : C_GRAU,
+          &fonts::DejaVu12);
     int akku = M5.Power.getBatteryLevel();
     if (akku < 0) return;
     snprintf(s, sizeof(s), "Akku %d%%", akku);
@@ -53,26 +85,30 @@ class Anzeige {
   }
 
   void info() {
-    char s[48];
+    char s[64];
     if (_m.audioLen == 0) {
-      infoText("Noch keine Aufnahme", C_GRAU);
+      infoText(_m.auswahl < 0 ? "Noch keine Aufnahme" : "Datei nicht lesbar", C_GRAU);
     } else {
       float sek = (float)_m.audioLen / RATE;
-      if (_m.auswahl >= 0)
-        snprintf(s, sizeof(s), "Aufnahme %d von %d, %.1f s", _m.auswahl + 1, (int)_sd.nummern.size(), sek);
-      else snprintf(s, sizeof(s), "Nicht gespeichert, %.1f s", sek);
+      if (_m.auswahl >= 0) {
+        char titel[20];
+        _sd.aufnahmen[_m.auswahl].titel(titel, sizeof(titel));
+        snprintf(s, sizeof(s), "%s  %d/%d  %.1f s", titel, _m.auswahl + 1, (int)_sd.aufnahmen.size(), sek);
+      } else snprintf(s, sizeof(s), "Nicht gespeichert, %.1f s", sek);
       infoText(s, C_TEXT);
       balken(0, C_GRUEN);
     }
-    bool zurueck = _m.auswahl > 0 || (_m.auswahl < 0 && !_sd.nummern.empty());
-    bool vor = _m.auswahl >= 0 && _m.auswahl + 1 < (int)_sd.nummern.size();
+    bool zurueck = _m.auswahl > 0 || (_m.auswahl < 0 && !_sd.aufnahmen.empty());
+    bool vor = _m.auswahl >= 0 && _m.auswahl + 1 < (int)_sd.aufnahmen.size();
     knopf(F_ZURUECK, "<", C_FELD, zurueck ? C_TEXT : C_BG, &fonts::DejaVu18);
     knopf(F_VOR, ">", C_FELD, vor ? C_TEXT : C_BG, &fonts::DejaVu18);
   }
 
   void infoText(const char* s, uint16_t farbe) {
     M5.Display.fillRect(F_INFO.x, F_INFO.y, F_INFO.w, F_INFO.h, C_BG);
+    M5.Display.setClipRect(F_INFO.x, F_INFO.y, F_INFO.w, F_INFO.h);  // lange Namen nicht ueber die Pfeile
     text(s, 160, 48, farbe, C_BG, &fonts::DejaVu12, middle_center);
+    M5.Display.clearClipRect();
   }
 
   void balken(float anteil, uint16_t farbe) {
@@ -184,6 +220,7 @@ class Anzeige {
       case SdStatus::SCHREIBFEHLER:
         titel = "Speichern klappt nicht";
         z[0] = s; z[1] = "Karte voll, schreibgeschuetzt"; z[2] = "oder defekt.";
+        if (!_sd.aufnahmen.empty()) z[3] = "Unter Aufnahmen kannst du loeschen.";
         break;
     }
     if (_sd.formatFehler && !_m.formatFrage) titel = "Formatieren hat nicht geklappt";
@@ -199,6 +236,93 @@ class Anzeige {
     }
   }
 
+  // ---------- Seite mit den Aufnahmen ----------
+
+  void listenSeite() {
+    M5.Display.fillScreen(C_BG);
+    listenKopf();
+    if (_sd.aufnahmen.empty()) text("Noch keine Aufnahmen", 132, 108, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    for (int i = 0; i < LISTE_ZEILEN; ++i) listenZeile(_m.listeAb + i);
+    pfeil(F_HOCH, -1, _m.listeAb > 0);
+    pfeil(F_RUNTER, 1, _m.listeAb + LISTE_ZEILEN < (int)_sd.aufnahmen.size());
+    listenTasten();
+  }
+
+  void listenKopf(const char* meldung = nullptr) {
+    M5.Display.fillRect(F_LISTE_KOPF.x, F_LISTE_KOPF.y, F_LISTE_KOPF.w, F_LISTE_KOPF.h, C_BG);
+    if (meldung) { text(meldung, 10, 15, C_GELB, C_BG, &fonts::DejaVu18, middle_left); return; }
+    text("Aufnahmen", 10, 15, C_TEXT, C_BG, &fonts::DejaVu18, middle_left);
+    const int anzahl = (int)_sd.aufnahmen.size();
+    if (!anzahl) return;
+    char s[40];
+    snprintf(s, sizeof(s), "%d-%d von %d", _m.listeAb + 1, std::min(_m.listeAb + LISTE_ZEILEN, anzahl), anzahl);
+    text(s, 314, 15, C_GRAU, C_BG, &fonts::DejaVu12, middle_right);
+  }
+
+  void listenZeile(int index) {
+    const int zeile = index - _m.listeAb;
+    if (index < 0 || index >= (int)_sd.aufnahmen.size() || zeile < 0 || zeile >= LISTE_ZEILEN) return;
+    const Feld f = listenFeld(zeile);
+    const bool an = index == _m.markiert;
+    const uint16_t bg = an ? C_GELB : C_FELD;
+    char s[20];
+    M5.Display.fillRoundRect(f.x, f.y, f.w, f.h, 8, bg);
+    _sd.aufnahmen[index].titel(s, sizeof(s));
+    text(s, f.x + 10, f.y + 16, an ? C_BG : C_TEXT, bg, &fonts::DejaVu18, middle_left);
+    snprintf(s, sizeof(s), "%.1f s", _sd.aufnahmen[index].sekunden());
+    text(s, f.x + f.w - 8, f.y + 16, an ? C_BG : C_GRAU, bg, &fonts::DejaVu12, middle_right);
+  }
+
+  void listenPlay() {
+    const bool play = _m.zustand == Zustand::ABSPIELEN, an = _m.markiert >= 0;
+    knopf(F_L_PLAY, play ? "STOPP" : "PLAY", play ? C_GELB : an ? C_GRUEN : C_FELD, play || !an ? C_BG : C_TEXT,
+          &fonts::DejaVu12);
+  }
+
+  void listenTasten() {
+    const bool an = _m.markiert >= 0;
+    knopf(F_L_ZURUECK, "Zurueck", C_FELD, C_TEXT, &fonts::DejaVu12);
+    listenPlay();
+    knopf(F_L_NAME, "Name", C_FELD, an ? C_TEXT : C_BG, &fonts::DejaVu12);
+    knopf(F_L_LOESCHEN, "Loeschen", an ? C_ROT : C_FELD, an ? C_TEXT : C_BG, &fonts::DejaVu12);
+  }
+
+  void loeschFrage() {
+    const Aufnahme& a = _sd.aufnahmen[_m.markiert];
+    char s[20], s2[48];
+    a.titel(s, sizeof(s));
+    snprintf(s2, sizeof(s2), "Aufnahme %u, %.1f s", a.nummer, a.sekunden());  // unterscheidet gleiche Namen
+    M5.Display.fillScreen(C_BG);
+    text("Wirklich loeschen?", 160, 50, C_GELB, C_BG, &fonts::DejaVu24, middle_center);
+    text(s, 160, 100, C_TEXT, C_BG, &fonts::DejaVu18, middle_center);
+    text(s2, 160, 135, C_GRAU, C_BG, &fonts::DejaVu12, middle_center);
+    knopf(F_LOESCHEN_JA, "Ja, loeschen", C_ROT, C_TEXT, &fonts::DejaVu18);
+    knopf(F_LOESCHEN_NEIN, "Behalten", C_FELD, C_TEXT, &fonts::DejaVu18);
+  }
+
+  // ---------- Tastatur ----------
+
+  void tastatur() {
+    M5.Display.fillScreen(C_BG);
+    eingabe();
+    for (int i = 0; i < TASTEN_ANZAHL; ++i) {
+      const char c = tastenZeichen(i, _m.ziffern);
+      if (!c) continue;
+      const char s[2] = {c, 0};
+      knopf(tastenFeld(i), c == TASTE_ZURUECK ? "<-" : c == ' ' ? "leer" : s, C_FELD, C_TEXT,
+            c == TASTE_ZURUECK || c == ' ' ? &fonts::DejaVu12 : &fonts::DejaVu18);
+    }
+    knopf(F_T_ABBRUCH, "Abbrechen", C_FELD, C_TEXT, &fonts::DejaVu12);
+    knopf(F_T_ZIFFERN, _m.ziffern ? "ABC" : "123", C_FELD, C_TEXT, &fonts::DejaVu18);
+    knopf(F_T_FERTIG, "Fertig", C_GRUEN, C_TEXT, &fonts::DejaVu18);
+  }
+
+  void eingabe() {
+    char s[NAME_LAENGE + 2];
+    snprintf(s, sizeof(s), "%s%s", _m.eingabe, strlen(_m.eingabe) < NAME_LAENGE ? "_" : "");
+    knopf(F_EINGABE, s, C_TEXT, C_BG, &fonts::DejaVu18);
+  }
+
  private:
   const Modell& _m;
   const Speicher& _sd;
@@ -208,6 +332,13 @@ class Anzeige {
     M5.Display.setTextColor(fg, bg);
     M5.Display.setTextDatum(d);
     M5.Display.drawString(s, x, y);
+  }
+
+  // Knopf mit Dreieck nach oben (-1) oder unten (1)
+  static void pfeil(const Feld& f, int richtung, bool an) {
+    knopf(f, "", C_FELD, C_TEXT, &fonts::DejaVu12);
+    const int x = f.x + f.w / 2, y = f.y + f.h / 2;
+    M5.Display.fillTriangle(x - 12, y - 7 * richtung, x + 12, y - 7 * richtung, x, y + 7 * richtung, an ? C_TEXT : C_BG);
   }
 
   static void knopf(const Feld& f, const char* s, uint16_t bg, uint16_t fg, const lgfx::IFont* font) {

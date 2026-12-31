@@ -3,15 +3,25 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "effekte.h"
+#include "wav.h"
 
-enum class Zustand : uint8_t { BEREIT, AUFNAHME, ABSPIELEN, SD_SEITE };
+enum class Zustand : uint8_t { BEREIT, AUFNAHME, ABSPIELEN };
+enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR };
 
 struct Modell {
   Zustand zustand = Zustand::BEREIT;
+  Seite seite = Seite::HAUPT;
   size_t audioLen = 0;       // Laenge der geladenen Aufnahme, 0 = keine
-  int auswahl = -1;          // Index in Speicher::nummern, -1 = nicht gespeichert
+  int auswahl = -1;          // geladene Aufnahme, Index in Speicher::aufnahmen, -1 = nicht gespeichert
   Effekt effekt = FX_NORMAL;
   float tempo = 1.0f;
   int lautstaerke = 8;       // 0..LAUTSTAERKE_MAX
   bool formatFrage = false;  // SD-Seite wartet auf die Bestaetigung zum Formatieren
+
+  // Seite mit den Aufnahmen
+  int listeAb = 0;           // erste sichtbare Zeile
+  int markiert = -1;         // Index in Speicher::aufnahmen, wird erst beim Abspielen oder Verlassen geladen
+  bool loeschFrage = false;  // wartet auf die Bestaetigung zum Loeschen
+  char eingabe[NAME_LAENGE + 1] = "";  // Text auf der Tastatur
+  bool ziffern = false;      // Tastatur zeigt Ziffern statt Buchstaben
 };

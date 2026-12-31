@@ -40,24 +40,27 @@ class Speicher {
   float groesseGB = 0;
   int takt = -1;                  // gewaehlte Stufe aus TAKT_HZ
   bool formatFehler = false;      // letztes Formatieren ist gescheitert
-  std::vector<uint16_t> nummern;  // vorhandene Aufnahmen, aufsteigend
+  std::vector<Aufnahme> aufnahmen;  // auf der Karte, nach Nummer sortiert
 
   SdDiagnose diag;
 
   bool ok() const { return status == SdStatus::OK; }
+
+  // Auch auf einer vollen Karte lassen sich Aufnahmen anhoeren und loeschen
+  bool listeOffen() const { return ok() || !aufnahmen.empty(); }
 
   SdStatus pruefen() {
     SD.end();
     groesseGB = 0;
     takt = -1;
     formatFehler = false;
-    nummern.clear();
+    aufnahmen.clear();
     SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
     untersuche();
     if (diag.cmd0 != 1) status = SdStatus::KEINE_KARTE;
     else if (diag.start != 0) status = SdStatus::STARTFEHLER;
     else status = einrichten();
-    SD_LOG("[SD] Status %d, %.1f GB, %u Aufnahmen, Takt %s MHz\n", (int)status, groesseGB, (unsigned)nummern.size(),
+    SD_LOG("[SD] Status %d, %.1f GB, %u Aufnahmen, Takt %s MHz\n", (int)status, groesseGB, (unsigned)aufnahmen.size(),
            takt < 0 ? "-" : TAKT_NAME[takt]);
     return status;
   }
@@ -83,12 +86,19 @@ class Speicher {
     return status;
   }
 
-  bool speichern(const int16_t* d, size_t n, uint16_t& nummer) {
-    if (!ok() || (!nummern.empty() && nummern.back() >= MAX_NUMMER)) return false;
-    nummer = nummern.empty() ? 1 : nummern.back() + 1;
-    char pfad[32];
-    pfadFuer(nummer, pfad, sizeof(pfad));
-    File f = SD.open(pfad, FILE_WRITE);
+  bool speichern(const int16_t* d, size_t n) {
+    if (!ok()) return false;
+    Aufnahme a;
+    a.bytes = WAV_KOPF + n * 2;
+    char pfad[PFAD_LAENGE];
+    int nr = aufnahmen.empty() ? 1 : aufnahmen.back().nummer + 1;
+    for (;; ++nr) {  // auch Dateien uebergehen, die nicht in der Liste stehen
+      if (nr > MAX_NUMMER) return false;
+      a.nummer = nr;
+      pfadFuer(a, pfad);
+      if (!SD.exists(pfad)) break;
+    }
+    File f = SD.open(pfad, "wx");  // x: niemals eine vorhandene Datei ueberschreiben
     if (!f) { status = SdStatus::SCHREIBFEHLER; return false; }
     uint8_t kopf[WAV_KOPF];
     wavKopfSchreiben(kopf, n * 2);
@@ -102,13 +112,34 @@ class Speicher {
     }
     f.close();
     if (!gut) { SD.remove(pfad); status = SdStatus::SCHREIBFEHLER; return false; }
-    nummern.push_back(nummer);
+    aufnahmen.push_back(a);
     return true;
   }
 
-  size_t laden(uint16_t nummer, int16_t* d, size_t max) {
-    char pfad[32];
-    pfadFuer(nummer, pfad, sizeof(pfad));
+  bool loeschen(int index) {
+    char pfad[PFAD_LAENGE];
+    pfadFuer(aufnahmen[index], pfad);
+    if (!SD.remove(pfad)) return false;
+    aufnahmen.erase(aufnahmen.begin() + index);
+    if (!ok() && schreibtest()) status = SdStatus::OK;  // war die Karte nur voll, geht es jetzt wieder
+    return true;
+  }
+
+  // Leerer Name: die Aufnahme heisst wieder nur nach ihrer Nummer
+  bool umbenennen(int index, const char* name) {
+    Aufnahme neu = aufnahmen[index];
+    snprintf(neu.name, sizeof(neu.name), "%s", name);
+    char alt[PFAD_LAENGE], ziel[PFAD_LAENGE];
+    pfadFuer(aufnahmen[index], alt);
+    pfadFuer(neu, ziel);
+    if (strcmp(alt, ziel) && !SD.rename(alt, ziel)) return false;
+    aufnahmen[index] = neu;
+    return true;
+  }
+
+  size_t laden(int index, int16_t* d, size_t max) {
+    char pfad[PFAD_LAENGE];
+    pfadFuer(aufnahmen[index], pfad);
     File f = SD.open(pfad, FILE_READ);
     if (!f) return 0;
     uint8_t kopf[WAV_KOPF];
@@ -127,9 +158,10 @@ class Speicher {
   }
 
  private:
-  static void pfadFuer(uint16_t nr, char* s, size_t len) {
-    int n = snprintf(s, len, "%s/", ORDNER);
-    dateiname(nr, s + n, len - n);
+  static constexpr size_t PFAD_LAENGE = 40;
+  static void pfadFuer(const Aufnahme& a, char (&s)[PFAD_LAENGE]) {
+    int n = snprintf(s, sizeof(s), "%s/", ORDNER);
+    dateiname(a, s + n, sizeof(s) - n);
   }
 
   // Schickt einen Befehl und liefert die erste Antwort (FF = keine). CS bleibt an.
@@ -246,6 +278,7 @@ class Speicher {
 
   SdStatus einrichten() {
     SdStatus ergebnis = SdStatus::WACKLIG;
+    int lesbar = -1;
     for (int t = 0; t < TAKTE; ++t) {
       diag.fehler[t] = leseFehler(TAKT_HZ[t]);
       SD_LOG("[SD] %s MHz: %d Fehler\n", TAKT_NAME[t], diag.fehler[t]);
@@ -257,7 +290,9 @@ class Speicher {
       if (schreibtest()) { auflisten(); return SdStatus::OK; }
       SD.end();
       ergebnis = SdStatus::SCHREIBFEHLER;  // vielleicht klappt es langsamer
+      if (lesbar < 0) lesbar = t;
     }
+    if (lesbar >= 0 && SD.begin(SD_CS, SPI, TAKT_HZ[lesbar])) { takt = lesbar; auflisten(); }
     return ergebnis;
   }
 
@@ -287,13 +322,19 @@ class Speicher {
   void auflisten() {
     File ordner = SD.open(ORDNER);
     if (!ordner) return;
-    while (File f = ordner.openNextFile()) {
-      const char* name = strrchr(f.name(), '/');
-      uint16_t nr = nummerAusDateiname(name ? name + 1 : f.name());
-      if (nr && !f.isDirectory()) nummern.push_back(nr);
+    bool istOrdner = false;
+    for (;;) {
+      const auto pfad = ordner.getNextFileName(&istOrdner);
+      if (!pfad.length()) break;
+      Aufnahme a;
+      if (istOrdner || !dateinameLesen(strrchr(pfad.c_str(), '/') + 1, a)) continue;
+      File f = SD.open(pfad.c_str(), FILE_READ);
+      if (f) a.bytes = f.size();  // eine unlesbare Datei steht mit 0 s in der Liste
       f.close();
+      aufnahmen.push_back(a);
     }
-    std::sort(nummern.begin(), nummern.end());
+    std::sort(aufnahmen.begin(), aufnahmen.end(),
+              [](const Aufnahme& a, const Aufnahme& b) { return a.nummer < b.nummer; });
   }
 };
 

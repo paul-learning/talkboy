@@ -1,4 +1,4 @@
-// Rechenregeln der Bedienung: Tempo, Lautstaerke, Effektwahl. Ohne Hardware, also testbar.
+// Rechenregeln der Bedienung: Tempo, Lautstaerke, Effektwahl, Blaettern in der Liste. Ohne Hardware, also testbar.
 #pragma once
 #include <math.h>
 #include <stdint.h>
@@ -27,3 +27,17 @@ static inline int lauter(int stufe, int schritt) {
 static inline uint8_t lautsprecherWert(int stufe) { return (uint8_t)(stufe * 255 / LAUTSTAERKE_MAX); }
 
 static inline Effekt naechsterEffekt(Effekt e) { return (Effekt)((e + 1) % FX_ANZAHL); }
+
+// Erste sichtbare Zeile der Liste, damit der Eintrag index zu sehen ist
+static inline int listenAnfang(int index, int zeilen) { return index < 0 ? 0 : index / zeilen * zeilen; }
+
+// Eine Bildschirmseite vor oder zurueck, bleibt an den Enden stehen
+static inline int listeBlaettern(int anfang, int schritt, int zeilen, int anzahl) {
+  int neu = anfang + schritt * zeilen;
+  return neu < 0 || neu >= anzahl ? anfang : neu;
+}
+
+// Wo ein Eintrag steht, nachdem ein anderer geloescht wurde. -1, wenn er selbst weg ist.
+static inline int indexNachLoeschen(int index, int geloescht) {
+  return index == geloescht ? -1 : index > geloescht ? index - 1 : index;
+}

@@ -1,6 +1,7 @@
 // Wo was auf dem Bildschirm (320 x 240) liegt. Anzeige und Touch benutzen dieselben Felder.
 #pragma once
 #include "effekte.h"
+#include "tastatur.h"
 
 struct Feld {
   int x, y, w, h;
@@ -10,7 +11,8 @@ struct Feld {
 static constexpr int BREITE = 320, HOEHE = 240;
 
 // Hauptseite
-static constexpr Feld F_SD{0, 0, 200, 30};
+static constexpr Feld F_SD{0, 0, 126, 30};
+static constexpr Feld F_LISTE{130, 0, 104, 30};  // Knopf "Aufnahmen"
 static constexpr Feld F_ZURUECK{4, 34, 48, 38};
 static constexpr Feld F_INFO{56, 34, 208, 38};
 static constexpr Feld F_VOR{268, 34, 48, 38};
@@ -28,6 +30,28 @@ static constexpr Feld fxFeld(int i) { return {4 + i * 63, 78, 60, 42}; }
 // Bahn des Tempo-Schiebers innerhalb von F_TEMPO
 static constexpr int TEMPO_X0 = 68, TEMPO_X1 = 184, TEMPO_Y = 147;
 
-// SD-Seite
+// SD-Seite und Rueckfragen
 static constexpr Feld F_SD_LINKS{4, 190, 154, 46};
 static constexpr Feld F_SD_RECHTS{162, 190, 154, 46};
+
+// Seite mit den Aufnahmen
+static constexpr int LISTE_ZEILEN = 4;
+static constexpr Feld F_LISTE_KOPF{0, 0, 320, 30};
+static constexpr Feld listenFeld(int i) { return {4, 32 + i * 38, 256, 36}; }
+static constexpr Feld F_HOCH{266, 32, 50, 74};
+static constexpr Feld F_RUNTER{266, 108, 50, 74};
+static constexpr Feld F_L_ZURUECK{4, 188, 75, 48};
+static constexpr Feld F_L_PLAY{83, 188, 75, 48};
+static constexpr Feld F_L_NAME{162, 188, 75, 48};
+static constexpr Feld F_L_LOESCHEN{241, 188, 75, 48};
+// "Ja" liegt links, weit weg von "Loeschen", damit ein Doppeltipp nichts loescht
+static constexpr Feld F_LOESCHEN_JA = F_SD_LINKS, F_LOESCHEN_NEIN = F_SD_RECHTS;
+
+// Tastatur
+static constexpr Feld F_EINGABE{4, 2, 312, 34};
+static constexpr Feld tastenFeld(int i) {
+  return {4 + (i % TASTEN_SPALTEN) * 45, 40 + (i / TASTEN_SPALTEN) * 37, 42, 35};
+}
+static constexpr Feld F_T_ABBRUCH{4, 190, 100, 46};
+static constexpr Feld F_T_ZIFFERN{110, 190, 100, 46};
+static constexpr Feld F_T_FERTIG{216, 190, 100, 46};
