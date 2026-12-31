@@ -4,7 +4,7 @@ Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchs
 
 Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Der Name steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Am PC geht das Umbenennen genauso, mit höchstens 12 Zeichen und ohne Umlaute. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
 
-Das Zahnrad oben öffnet die Einstellungen mit WLAN und Updates, siehe „Update über WLAN“.
+Das Zahnrad oben öffnet die Einstellungen mit WLAN, Bluetooth und Updates, siehe „Bluetooth-Lautsprecher“ und „Update über WLAN“.
 
 Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter.
 
@@ -54,6 +54,18 @@ Ab Test 5 holt sich der Talkboy neue Versionen selbst. Test 5 muss dafür einmal
 - Bricht das Laden ab, läuft die alte Version weiter. Startet eine neue Version nicht richtig, nimmt der Talkboy nach dem nächsten Aus- und Einschalten wieder die alte. Sonst hilft das Kabel.
 - Das WLAN ist nur an, solange die Einstellungen es brauchen.
 
+## Bluetooth-Lautsprecher
+
+1. Lautsprecher oder Kopfhörer in den Koppelmodus schalten.
+2. Zahnrad antippen, dann bei Bluetooth auf „Verbinden“. Die Suche dauert etwa 10 Sekunden.
+3. Den Lautsprecher in der Liste antippen. Ist er verbunden, wird die Zeile gelb, und auf der Hauptseite steht „BT“ über der Lautstärke.
+
+- Der Talkboy merkt sich einen Lautsprecher und verbindet sich beim Einschalten von selbst. Noch einmal antippen trennt ihn, „Vergessen“ entfernt ihn.
+- Aufgenommen wird immer mit dem eingebauten Mikrofon. Ohne Verbindung spielt der eingebaute Lautsprecher.
+- Der Ton kommt über Bluetooth etwas verzögert.
+- WLAN und Bluetooth sind nie gleichzeitig an. Für WLAN-Suche und Update wird der Lautsprecher kurz getrennt und danach wieder verbunden.
+- Nach einem Absturz bleibt Bluetooth beim nächsten Start aus, bis du es in den Einstellungen wieder verbindest oder das Gerät aus- und einschaltest.
+
 ## Nur die fertige Datei aufspielen
 
 Braucht Python, aber keinen Compiler. Die Datei stammt aus dem neuesten [Release](https://github.com/paul-learning/talkboy/releases/latest):
@@ -90,8 +102,12 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 | `talkboy/speicher.h` | SD-Karte: Erkennung, Speichern, Laden, Umbenennen, Löschen | |
 | `talkboy/netz.h` | WLAN verbinden, Update suchen und installieren | |
 | `talkboy/wlan.h` | Liste der gefundenen WLANs | ja |
+| `talkboy/bluetooth.h` | Bluetooth-Lautsprecher suchen, verbinden, Ton senden | |
+| `talkboy/geraete.h` | Liste der gefundenen Bluetooth-Geräte | ja |
+| `talkboy/umrechnen.h` | Ton für Bluetooth umrechnen und puffern | ja |
 | `talkboy/version.h` | Versionen vergleichen | ja |
 | `talkboy/sketch.yaml` | Board und feste Versionen | |
+| `bibliotheken/MehrPlatz/` | Linker-Skript, damit das Programm mit Bluetooth in den schnellen Speicher (IRAM) passt | |
 | `tests/` | die Tests | |
 
 ## Ändern und testen
