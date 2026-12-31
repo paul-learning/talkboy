@@ -7,6 +7,11 @@
 #include <algorithm>
 #include <vector>
 #include "wav.h"
+#ifdef ARDUINO
+#include <ff.h>
+// Sonst kaemen Umlaute und Sonderzeichen falsch auf die Karte oder lange Namen gar nicht
+static_assert(FF_USE_LFN && FF_LFN_UNICODE == 2 && FF_MAX_LFN >= DATEI_PUFFER, "Dateisystem ohne lange UTF-8-Namen");
+#endif
 
 enum class SdStatus : uint8_t { OK, KEINE_KARTE, KEIN_FAT32, WACKLIG, SCHREIBFEHLER, STARTFEHLER };
 
@@ -158,7 +163,7 @@ class Speicher {
   }
 
  private:
-  static constexpr size_t PFAD_LAENGE = 40;
+  static constexpr size_t PFAD_LAENGE = DATEI_PUFFER + 16;
   static void pfadFuer(const Aufnahme& a, char (&s)[PFAD_LAENGE]) {
     int n = snprintf(s, sizeof(s), "%s/", ORDNER);
     dateiname(a, s + n, sizeof(s) - n);

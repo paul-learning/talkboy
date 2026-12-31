@@ -1,4 +1,4 @@
-// Talkboy, Testversion 5 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
+// Talkboy, Testversion 6 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
 //
 // Diese Datei steuert den Ablauf. Der Rest ist aufgeteilt:
 //   modell.h    Zustand            regler.h    Rechenregeln der Bedienung
@@ -7,6 +7,7 @@
 //   effekte.h   Klangeffekte       lautheit.h  lauterer Klang
 //   tastatur.h  Eingabe von Text    netz.h      WLAN und Updates
 //   wlan.h      gefundene WLANs     version.h   Versionen vergleichen
+//   zeichen.h   Umlaute in Namen  schrift.h   Schrift mit Umlauten
 #include <Arduino.h>
 #include <SPI.h>
 #include <SD.h>
@@ -21,7 +22,7 @@
 #include "speicher.h"
 #include "tastatur.h"
 
-static constexpr const char* VERSION = "Test 5";
+static constexpr const char* VERSION = "Test 6";
 static constexpr size_t MAX_SEKUNDEN = 60;
 static constexpr size_t MAX_N = RATE * MAX_SEKUNDEN;
 static constexpr size_t MIN_N = RATE * 4 / 10;  // kuerzer gilt als "nur angetippt"
@@ -363,8 +364,7 @@ static void listeTippen(int x, int y) {
   if (!name && !F_L_LOESCHEN.trifft(x, y)) return;
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
   if (name) {
-    strcpy(m.eingabe, sd.aufnahmen[m.markiert].name);
-    m.ziffern = false;
+    m.eingabe.beginnen(sd.aufnahmen[m.markiert].name);
     zeigeSeite(Seite::TASTATUR);
   } else {
     m.loeschFrage = true;
@@ -374,19 +374,22 @@ static void listeTippen(int x, int y) {
 
 static void tastaturTippen(int x, int y) {
   if (F_T_ABBRUCH.trifft(x, y)) { zeigeSeite(Seite::LISTE); return; }
-  if (F_T_ZIFFERN.trifft(x, y)) { m.ziffern = !m.ziffern; anzeige.seite(); return; }
+  if (F_T_BUCHSTABEN.trifft(x, y)) { m.eingabe.buchstaben(); anzeige.namenTasten(); return; }
+  if (F_T_ZEICHEN.trifft(x, y)) { m.eingabe.zeichen(); anzeige.namenTasten(); return; }
   if (F_T_FERTIG.trifft(x, y)) {
-    eingabeAbschliessen(m.eingabe);
-    const bool gut = sd.umbenennen(m.markiert, m.eingabe);
+    m.eingabe.abschliessen();
+    const bool gut = sd.umbenennen(m.markiert, m.eingabe.text);
     zeigeSeite(Seite::LISTE);
     if (!gut) meldung("Umbenennen klappt nicht");
     return;
   }
-  for (int i = 0; i < TASTEN_ANZAHL; ++i) {
-    const char c = tastenZeichen(i, m.ziffern);
-    if (!c || !tastenFeld(i).trifft(x, y)) continue;
-    tasteEingeben(m.eingabe, c);
+  for (int i = 0; i < NAME_TASTEN; ++i) {
+    const Ebene vorher = m.eingabe.ebene;
+    const char c = namenZeichen(i, vorher);
+    if (!c || !tastenFeld(i, NAME_SPALTEN).trifft(x, y)) continue;
+    m.eingabe.tippen(c);
     anzeige.eingabe();
+    if (m.eingabe.ebene != vorher) anzeige.namenTasten();
     return;
   }
 }
@@ -449,17 +452,17 @@ static void wlanTippen(int x, int y) {
 }
 
 static void passwortTippen(int x, int y) {
-  if (F_P_ABBRUCH.trifft(x, y)) { m.passwort[0] = 0; zeigeSeite(Seite::WLAN); return; }
-  if (F_P_BUCHSTABEN.trifft(x, y)) { m.ebene = ebeneBuchstaben(m.ebene); zeigeSeite(Seite::PASSWORT); return; }
-  if (F_P_ZEICHEN.trifft(x, y)) { m.ebene = ebeneZeichen(m.ebene); zeigeSeite(Seite::PASSWORT); return; }
-  if (F_P_FERTIG.trifft(x, y)) {
+  if (F_T_ABBRUCH.trifft(x, y)) { m.passwort[0] = 0; zeigeSeite(Seite::WLAN); return; }
+  if (F_T_BUCHSTABEN.trifft(x, y)) { m.ebene = ebeneBuchstaben(m.ebene); zeigeSeite(Seite::PASSWORT); return; }
+  if (F_T_ZEICHEN.trifft(x, y)) { m.ebene = ebeneZeichen(m.ebene); zeigeSeite(Seite::PASSWORT); return; }
+  if (F_T_FERTIG.trifft(x, y)) {
     if (strlen(m.passwort) >= PASSWORT_MIN) richteWlanEin();
     else meldung("Mindestens 8 Zeichen");
     return;
   }
   for (int i = 0; i < TASTEN_ANZAHL; ++i) {
     const char c = passwortZeichen(i, m.ebene);
-    if (!c || !tastenFeld(i).trifft(x, y)) continue;
+    if (!c || !tastenFeld(i, TASTEN_SPALTEN).trifft(x, y)) continue;
     passwortEingeben(m.passwort, c);
     meldungBis = 0;
     anzeige.passwort();
