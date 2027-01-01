@@ -54,7 +54,7 @@ static int16_t playBuf[3][PLAY_BLOCK];
 static int playIdx = 0;
 static bool playFertig = false;
 static bool tempoZiehen = false;
-static uint32_t letzteBeruehrung = 0, naechsteAnzeige = 0, meldungBis = 0, lautFensterBis = 0;
+static uint32_t letzteBeruehrung = 0, naechsteAnzeige = 0, meldungBis = 0, lautFensterBis = 0, seitenWechsel = 0;
 static const char* meldungText = nullptr;  // steht bis meldungBis auf der Seite
 
 static void meldung(const char* s) {
@@ -64,10 +64,12 @@ static void meldung(const char* s) {
 }
 
 static void zeigeSeite(Seite s) {
+  const bool neu = m.seite != s;
   m.seite = s;
   m.lautFenster = false;
   meldungBis = 0;
   anzeige.seite();
+  if (neu) seitenWechsel = millis();
 }
 
 static void schliesseLautFenster() {
@@ -90,7 +92,7 @@ static void setzeTempo(int x) {
   float t = tempoAusAnteil((float)(x - TEMPO_X0) / (TEMPO_X1 - TEMPO_X0));
   if (fabsf(t - m.tempo) < 0.005f) return;
   m.tempo = player.tempo = t;
-  anzeige.tempoStand();
+  if (!m.lautFenster) anzeige.tempoStand();
 }
 
 static void aendereLautstaerke(int schritt) {
@@ -100,7 +102,7 @@ static void aendereLautstaerke(int schritt) {
   if (m.seite == Seite::LAUTSTAERKE) anzeige.lautstaerke();
 }
 
-// Ueber die Kreise unter dem Bildschirm, also auf jeder Seite
+// Ueber die Kreise unter dem Bildschirm, also auch auf fast allen anderen Seiten
 static void lautstaerkeKreis(int schritt) {
   aendereLautstaerke(schritt);
   if (m.seite == Seite::LAUTSTAERKE) return;
@@ -143,15 +145,21 @@ static bool sendeBluetooth() {
   return true;
 }
 
-static void abspielenLaufend() {
-  if (m.ueberBluetooth && !sendeBluetooth()) return;
-  while (!m.ueberBluetooth && !playFertig && M5.Speaker.isPlaying(0) < 2) {
+// Haelt den eingebauten Lautsprecher in Gang, auch waehrend eine Seite neu gezeichnet wird
+static void fuelleLautsprecher() {
+  if (m.zustand != Zustand::ABSPIELEN || m.ueberBluetooth) return;
+  while (!playFertig && M5.Speaker.isPlaying(0) < 2) {
     int16_t* b = playBuf[playIdx];
     if (!player.fuelle(b, PLAY_BLOCK)) { playFertig = true; break; }
     lautheit.verarbeiteBlock(b, PLAY_BLOCK);
     M5.Speaker.playRaw(b, PLAY_BLOCK, RATE, false, 1, 0);
     playIdx = (playIdx + 1) % 3;
   }
+}
+
+static void abspielenLaufend() {
+  if (m.ueberBluetooth && !sendeBluetooth()) return;
+  fuelleLautsprecher();
   if (playFertig && (m.ueberBluetooth ? bt.allesGespielt() : !M5.Speaker.isPlaying(0))) { stoppe(); return; }
   if (millis() >= naechsteAnzeige) {
     naechsteAnzeige = millis() + 100;
@@ -228,7 +236,17 @@ static void aufnahmeLaufend(bool beruehrt) {
 
 // ---------- SD-Seite ----------
 
+static bool karteGeprueft = true;         // seit dem Oeffnen der Seite, dann kann sich die Liste geaendert haben
+static Seite nachSdSeite = Seite::HAUPT;  // dorthin fuehrt "Weiter"
+
+static void oeffneSdSeite() {
+  karteGeprueft = false;
+  nachSdSeite = m.seite;
+  zeigeSeite(Seite::SD);
+}
+
 static void pruefeKarte() {
+  karteGeprueft = true;
   sd.pruefen();
   if (m.auswahl >= (int)sd.aufnahmen.size()) m.auswahl = -1;  // Karte weg: Aufnahme bleibt im Speicher
   anzeige.sdSeite();
@@ -252,11 +270,11 @@ static void verlasseSdSeite() {
   anzeige.hinweis("Einen Moment...");
   if (m.audioLen && m.auswahl < 0) {  // ohne Karte aufgenommen, jetzt vielleicht eine da
     if (speichereAufnahme()) m.auswahl = (int)sd.aufnahmen.size() - 1;
-  } else {
+  } else if (karteGeprueft) {
     m.auswahl = (int)sd.aufnahmen.size() - 1;
     ladeDaten();
   }
-  zeigeSeite(Seite::HAUPT);
+  zeigeSeite(nachSdSeite);
 }
 
 static void sdSeiteTippen(int x, int y) {
@@ -267,6 +285,7 @@ static void sdSeiteTippen(int x, int y) {
     if (rechts) {
       anzeige.hinweis("Formatiere, bitte warten...");
       sd.formatieren();
+      karteGeprueft = true;
       if (m.auswahl >= (int)sd.aufnahmen.size()) m.auswahl = -1;
     }
     anzeige.sdSeite();
@@ -285,7 +304,7 @@ static void sdSeiteTippen(int x, int y) {
 
 static void oeffneListe() {
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
-  if (!sd.listeOffen()) { zeigeSeite(Seite::SD); return; }  // dort steht, was mit der Karte los ist
+  if (!sd.listeOffen()) { oeffneSdSeite(); return; }  // dort steht, was mit der Karte los ist
   m.markiert = m.auswahl;
   m.listeAb = listenAnfang(m.markiert, AUFNAHMEN_ZEILEN);
   zeigeSeite(Seite::LISTE);
@@ -318,12 +337,15 @@ static bool holeUngesicherte() {
 
 static void verlasseListe() {
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
-  if (!holeUngesicherte() && m.markiert >= 0 && !markierteGeladen()) {
+  const int gewaehlt = m.markiert;
+  const bool ungesichert = holeUngesicherte();
+  if (!ungesichert && m.markiert >= 0 && !markierteGeladen()) {
     anzeige.hinweis("Einen Moment...");
     ladeMarkierte();
   }
   zeigeSeite(Seite::HAUPT);
-  if (m.auswahl >= 0 && !m.audioLen) meldung("Datei nicht lesbar");
+  if (ungesichert && gewaehlt >= 0) meldung("Neue ist nicht gespeichert");  // sie bleibt geladen, nicht die gewaehlte
+  else if (m.auswahl >= 0 && !m.audioLen) meldung("Datei nicht lesbar");
 }
 
 static void listePlay() {
@@ -371,7 +393,8 @@ static void listeTippen(int x, int y) {
     m.markiert = index;
     anzeige.listenZeile(vorher);
     anzeige.listenZeile(index);
-    anzeige.listenTasten();
+    meldungBis = 0;
+    anzeige.listenMeldung(nullptr);
     return;
   }
   const int schritt = F_L_HOCH.trifft(x, y) ? -1 : F_L_RUNTER.trifft(x, y) ? 1 : 0;
@@ -597,7 +620,7 @@ static void oeffneBluetooth() {
 static void einstellungenTippen(int x, int y) {
   if (F_E_ZURUECK.trifft(x, y)) zeigeSeite(Seite::HAUPT);
   else if (F_E_LAUT.trifft(x, y)) zeigeSeite(Seite::LAUTSTAERKE);
-  else if (F_E_SD.trifft(x, y)) zeigeSeite(Seite::SD);
+  else if (F_E_SD.trifft(x, y)) oeffneSdSeite();
   else if (F_E_WLAN.trifft(x, y)) sucheWlan();
   else if (F_E_BLUETOOTH.trifft(x, y)) oeffneBluetooth();
   else if (F_E_UPDATE.trifft(x, y)) netz.name[0] ? sucheUpdate() : meldung("Erst WLAN einrichten");
@@ -633,7 +656,10 @@ static void stimmenTippen(int x, int y) {
 }
 
 static void tippen(int x, int y) {
+  if (millis() - seitenWechsel < 300) return;  // ein Doppeltipp soll auf der neuen Seite nichts treffen
+  const bool aufFenster = m.lautFenster && F_LAUT_FENSTER.trifft(x, y);
   schliesseLautFenster();
+  if (aufFenster) return;
   switch (m.seite) {
     case Seite::HAUPT: hauptseiteTippen(x, y); break;
     case Seite::STIMME: stimmenTippen(x, y); break;
@@ -701,6 +727,7 @@ void setup() {
   bt.lautstaerke(bluetoothPegel(m.lautstaerke));
   if (startetNachAbsturz()) Serial.println("[BT] bleibt nach einem Absturz aus");
   else bt.start();
+  anzeige.nebenbei = fuelleLautsprecher;
   zeigeSeite(sd.ok() ? Seite::HAUPT : Seite::SD);
 }
 

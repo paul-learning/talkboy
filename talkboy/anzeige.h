@@ -27,6 +27,9 @@ class Anzeige {
   Anzeige(const Modell& modell, const Speicher& speicher, const Netz& netz, const Bluetooth& bt, const char* version)
       : _m(modell), _sd(speicher), _netz(netz), _bt(bt), _version(version) {}
 
+  // Wird beim Neuzeichnen einer Seite zwischendurch aufgerufen, damit der Ton dabei nicht aussetzt
+  void (*nebenbei)() = nullptr;
+
   void startbild() {
     M5.Display.fillScreen(C_BG);
     text("Talkboy", 160, 90, C_GELB, C_BG, &fonts::DejaVu40, middle_center);
@@ -98,7 +101,7 @@ class Anzeige {
   // ---------- Hauptseite ----------
 
   void hauptseite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     _akku = schwacherAkku();
     einstellungenKnopf(); info(); stimme(); tempo(); tasten();
   }
@@ -127,7 +130,7 @@ class Anzeige {
     if (!_m.audioLen) strcpy(titel, _m.auswahl < 0 ? "Noch keine Aufnahme" : "Datei nicht lesbar");
     else if (_m.auswahl >= 0) _sd.aufnahmen[_m.auswahl].titel(titel, sizeof(titel));
     const bool warnung = !_sd.ok() || _akku >= 0;
-    if (!_sd.ok()) strcpy(unten, "SD-Karte prüfen");
+    if (!_sd.ok()) strcpy(unten, _sd.listeOffen() ? "Karte voll? Hier löschen" : "SD-Karte prüfen");
     else if (_akku >= 0) snprintf(unten, sizeof(unten), "Akku nur noch %d%%", _akku);
     else if (_m.audioLen && _m.auswahl >= 0)
       snprintf(unten, sizeof(unten), "%d von %d, %.1f s", _m.auswahl + 1, (int)_sd.aufnahmen.size(), (float)_m.audioLen / RATE);
@@ -202,7 +205,7 @@ class Anzeige {
   // ---------- Stimme ----------
 
   void stimmenSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     stimmen();
     playKnopf(F_S_PLAY, _m.audioLen);
     zurueck(F_S_ZURUECK);
@@ -222,7 +225,7 @@ class Anzeige {
   // ---------- Lautstaerke ----------
 
   void lautstaerkeSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     lautstaerkeKopf();
     lautstaerke();
     playKnopf(F_V_PLAY, _m.audioLen);
@@ -303,7 +306,7 @@ class Anzeige {
       case SdStatus::SCHREIBFEHLER:
         titel = "Speichern klappt nicht";
         z[0] = s; z[1] = "Karte voll, schreibgeschützt"; z[2] = "oder defekt.";
-        if (!_sd.aufnahmen.empty()) z[3] = "Unter Aufnahmen kannst du löschen.";
+        if (!_sd.aufnahmen.empty()) z[3] = "Löschen: vorn auf den Namen tippen.";
         break;
     }
     if (_sd.formatFehler && !_m.formatFrage) titel = "Formatieren hat nicht geklappt";
@@ -322,7 +325,7 @@ class Anzeige {
   // ---------- Seite mit den Aufnahmen ----------
 
   void listenSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     if (_sd.aufnahmen.empty()) text("Noch keine Aufnahmen", 129, 90, C_GRAU, C_BG, &NAMEN18, middle_center);
     for (int i = 0; i < AUFNAHMEN_ZEILEN; ++i) listenZeile(_m.listeAb + i);
     pfeil(F_L_HOCH, -1, _m.listeAb > 0);
@@ -363,7 +366,7 @@ class Anzeige {
   void aendernSeite() {
     char s[TITEL_PUFFER];
     _sd.aufnahmen[_m.markiert].titel(s, sizeof(s));
-    M5.Display.fillScreen(C_BG);
+    leeren();
     name(s, 160, F_A_KOPF.y + F_A_KOPF.h / 2, F_A_KOPF.w - 12, C_TEXT, middle_center);
     knopf(F_A_NAME, "Umbenennen", C_FELD, C_TEXT, &NAMEN18);
     knopf(F_A_LOESCHEN, "Löschen", C_ROT, C_TEXT, &NAMEN18);
@@ -375,7 +378,7 @@ class Anzeige {
     char s[TITEL_PUFFER], s2[48];
     a.titel(s, sizeof(s));
     snprintf(s2, sizeof(s2), "Aufnahme %u, %.1f s", a.nummer, a.sekunden());  // unterscheidet gleiche Namen
-    M5.Display.fillScreen(C_BG);
+    leeren();
     text("Wirklich löschen?", 160, 50, C_GELB, C_BG, &NAMEN18, middle_center);
     name(s, 160, 100, 300, C_TEXT, middle_center);
     text(s2, 160, 135, C_GRAU, C_BG, &NAMEN12, middle_center);
@@ -386,7 +389,7 @@ class Anzeige {
   // ---------- Tastatur ----------
 
   void tastatur() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     eingabe();
     knopf(F_T_ABBRUCH, "Abbruch", C_FELD, C_TEXT, &NAMEN12);
     knopf(F_T_FERTIG, "Fertig", C_GRUEN, C_TEXT, &NAMEN12);
@@ -407,7 +410,7 @@ class Anzeige {
   // ---------- Einstellungen ----------
 
   void einstellungen() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     einstellungenKopf();
     char s[SSID_LAENGE + 1];
     snprintf(s, sizeof(s), "%d von %d", _m.lautstaerke, LAUTSTAERKE_MAX);
@@ -431,7 +434,7 @@ class Anzeige {
   }
 
   void bluetoothSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     bluetoothKopf();
     if (_bt.geraete.empty()) {
       text("Nichts gefunden. Lautsprecher", 132, 98, C_GRAU, C_BG, &NAMEN12, middle_center);
@@ -446,7 +449,7 @@ class Anzeige {
   }
 
   void wlanSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     wlanKopf();
     if (_netz.netze.empty()) text("Kein WLAN gefunden", 132, 108, C_GRAU, C_BG, &NAMEN12, middle_center);
     for (int i = 0; i < LISTE_ZEILEN; ++i) wlanZeile(i);
@@ -458,7 +461,7 @@ class Anzeige {
   }
 
   void passwortSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     passwort();
     tasten(TASTEN_ANZAHL, TASTEN_SPALTEN, [&](int i) { return passwortZeichen(i, _m.ebene); });
     knopf(F_T_ABBRUCH, "Abbruch", C_FELD, C_TEXT, &NAMEN12);
@@ -482,7 +485,7 @@ class Anzeige {
   }
 
   void updateSeite() {
-    M5.Display.fillScreen(C_BG);
+    leeren();
     text("Update", 10, 10, C_TEXT, C_BG, &fonts::DejaVu24, top_left);
     char version[TAG_LAENGE + 1], neu[48], alt[48];
     versionAusTag(_m.neuerTag, version);
@@ -516,6 +519,11 @@ class Anzeige {
   }
 
  private:
+  void leeren() const {
+    M5.Display.fillScreen(C_BG);
+    if (nebenbei) nebenbei();
+  }
+
   const Modell& _m;
   const Speicher& _sd;
   const Netz& _netz;

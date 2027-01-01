@@ -83,7 +83,7 @@ static constexpr Feld F_V_LAUTER{162, 126, 154, 52};
 static constexpr Feld F_V_ZURUECK{4, 184, 154, 52};
 static constexpr Feld F_V_PLAY{162, 184, 154, 52};
 
-// Auswahl von WLAN und Bluetooth: Liste wie bei den Aufnahmen
+// Tasten unter den Listen von WLAN und Bluetooth
 static constexpr Feld F_W_ZURUECK{4, 188, 100, 48};
 static constexpr Feld F_W_SUCHEN{110, 188, 100, 48};
 static constexpr Feld F_W_VERGESSEN{216, 188, 100, 48};
