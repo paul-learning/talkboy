@@ -240,12 +240,12 @@ class Speicher {
   static const char* formatErkennen(const uint8_t* s) {
     if (!memcmp(s + 3, "EXFAT", 5)) return "exFAT";
     if (!memcmp(s + 3, "NTFS", 4)) return "NTFS";
-    if (!memcmp(s + 82, "FAT32", 5)) return "FAT32, aber beschaedigt";
+    if (!memcmp(s + 82, "FAT32", 5)) return "FAT32, aber beschädigt";
     if (s[510] != 0x55 || s[511] != 0xAA) return "leer";
     switch (s[0x1C2]) {
       case 0x07: return "exFAT oder NTFS";
-      case 0x0B: case 0x0C: return "FAT32, aber beschaedigt";
-      case 0x01: case 0x04: case 0x06: case 0x0E: return "FAT16, aber beschaedigt";
+      case 0x0B: case 0x0C: return "FAT32, aber beschädigt";
+      case 0x01: case 0x04: case 0x06: case 0x0E: return "FAT16, aber beschädigt";
       case 0xEE: return "GPT-Aufteilung";
       case 0x83: return "Linux";
     }

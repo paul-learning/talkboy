@@ -1,4 +1,4 @@
-// Talkboy, Testversion 7 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
+// Talkboy, Testversion 8 fuer M5Stack Core2 (nur Touchscreen, ohne Zusatzteile)
 //
 // Diese Datei steuert den Ablauf. Der Rest ist aufgeteilt:
 //   modell.h    Zustand            regler.h    Rechenregeln der Bedienung
@@ -25,7 +25,7 @@
 #include "speicher.h"
 #include "tastatur.h"
 
-static constexpr const char* VERSION = "Test 7";
+static constexpr const char* VERSION = "Test 8";
 static constexpr size_t MAX_SEKUNDEN = 60;
 static constexpr size_t MAX_N = RATE * MAX_SEKUNDEN;
 static constexpr size_t MIN_N = RATE * 4 / 10;  // kuerzer gilt als "nur angetippt"
@@ -54,50 +54,64 @@ static int16_t playBuf[3][PLAY_BLOCK];
 static int playIdx = 0;
 static bool playFertig = false;
 static bool tempoZiehen = false;
-static uint32_t letzteBeruehrung = 0, naechsteAnzeige = 0, meldungBis = 0;
+static uint32_t letzteBeruehrung = 0, naechsteAnzeige = 0, meldungBis = 0, lautFensterBis = 0;
+static const char* meldungText = nullptr;  // steht bis meldungBis auf der Seite
 
 static void meldung(const char* s) {
   anzeige.meldung(s);
+  meldungText = s;
   meldungBis = millis() + 2500;
 }
 
 static void zeigeSeite(Seite s) {
   m.seite = s;
+  m.lautFenster = false;
   meldungBis = 0;
   anzeige.seite();
+}
+
+static void schliesseLautFenster() {
+  if (!m.lautFenster) return;
+  m.lautFenster = false;
+  anzeige.seite();
+  if (meldungBis) anzeige.meldung(meldungText);
 }
 
 // ---------- Regler ----------
 
 static void setzeEffekt(Effekt e) {
   m.effekt = player.effekt = e;
-  if (m.seite == Seite::HAUPT) anzeige.effekte();
+  if (m.lautFenster) return;  // danach wird ohnehin alles neu gezeichnet
+  if (m.seite == Seite::HAUPT) anzeige.stimme();
+  else if (m.seite == Seite::STIMME) anzeige.stimmen();
 }
 
 static void setzeTempo(int x) {
   float t = tempoAusAnteil((float)(x - TEMPO_X0) / (TEMPO_X1 - TEMPO_X0));
   if (fabsf(t - m.tempo) < 0.005f) return;
   m.tempo = player.tempo = t;
-  anzeige.tempo();
+  anzeige.tempoStand();
 }
 
 static void aendereLautstaerke(int schritt) {
   m.lautstaerke = lauter(m.lautstaerke, schritt);
   M5.Speaker.setVolume(lautsprecherWert(m.lautstaerke));
   bt.lautstaerke(bluetoothPegel(m.lautstaerke));
-  if (m.seite == Seite::HAUPT) anzeige.lautstaerke();
+  if (m.seite == Seite::LAUTSTAERKE) anzeige.lautstaerke();
+}
+
+// Ueber die Kreise unter dem Bildschirm, also auf jeder Seite
+static void lautstaerkeKreis(int schritt) {
+  aendereLautstaerke(schritt);
+  if (m.seite == Seite::LAUTSTAERKE) return;
+  m.lautFenster = true;
+  lautFensterBis = millis() + 1500;
+  anzeige.lautFenster();
 }
 
 // ---------- Abspielen ----------
 
 static void ladeDaten() { m.audioLen = m.auswahl >= 0 ? sd.laden(m.auswahl, audio, MAX_N) : 0; }
-
-static void ladeAuswahl() {
-  ladeDaten();
-  anzeige.info();
-  anzeige.tasten();
-  if (m.auswahl >= 0 && !m.audioLen) meldung("Datei nicht lesbar");
-}
 
 static void stoppe() {
   if (m.ueberBluetooth) bt.tonStopp();
@@ -145,16 +159,6 @@ static void abspielenLaufend() {
   }
 }
 
-static void blaettere(int schritt) {
-  const int anzahl = (int)sd.aufnahmen.size();
-  int neu = m.auswahl + schritt;
-  if (m.auswahl < 0) neu = schritt < 0 ? anzahl - 1 : -1;  // von "nicht gespeichert" nur zurueck
-  if (neu < 0 || neu >= anzahl) return;
-  if (m.zustand == Zustand::ABSPIELEN) stoppe();
-  m.auswahl = neu;
-  ladeAuswahl();
-}
-
 // ---------- Aufnehmen ----------
 
 static void starteAufnahme() {
@@ -171,7 +175,7 @@ static void starteAufnahme() {
   meldungBis = 0;
   letzteBeruehrung = millis();
   m.zustand = Zustand::AUFNAHME;
-  anzeige.infoText("Aufnahme laeuft", C_ROTHELL);
+  anzeige.infoText("Aufnahme läuft", C_ROTHELL);
   anzeige.tasten();
 }
 
@@ -192,7 +196,7 @@ static void beendeAufnahme() {
   if (recN < MIN_N) {  // vorige Aufnahme bleibt erhalten
     anzeige.info();
     anzeige.tasten();
-    meldung("REC gedrueckt halten");
+    meldung("REC gedrückt halten");
     return;
   }
   std::swap(audio, aufnahme);
@@ -201,7 +205,7 @@ static void beendeAufnahme() {
   aufnahmeAufbereiten(audio, m.audioLen);
   m.auswahl = speichereAufnahme() ? (int)sd.aufnahmen.size() - 1 : -1;
   Serial.printf("[REC] %.1f s, gespeichert: %s\n", (float)m.audioLen / RATE, m.auswahl >= 0 ? "ja" : "nein");
-  anzeige.kopf();
+  anzeige.einstellungenKnopf();
   anzeige.info();
   anzeige.tasten();
 }
@@ -280,10 +284,10 @@ static void sdSeiteTippen(int x, int y) {
 // ---------- Seite mit den Aufnahmen ----------
 
 static void oeffneListe() {
-  if (!sd.listeOffen()) { meldung(sd.status == SdStatus::KEINE_KARTE ? "Keine SD-Karte" : "SD-Karte pruefen"); return; }
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
+  if (!sd.listeOffen()) { zeigeSeite(Seite::SD); return; }  // dort steht, was mit der Karte los ist
   m.markiert = m.auswahl;
-  m.listeAb = listenAnfang(m.markiert, LISTE_ZEILEN);
+  m.listeAb = listenAnfang(m.markiert, AUFNAHMEN_ZEILEN);
   zeigeSeite(Seite::LISTE);
 }
 
@@ -324,10 +328,10 @@ static void verlasseListe() {
 
 static void listePlay() {
   if (m.zustand == Zustand::ABSPIELEN) { stoppe(); return; }
-  if (!markierteGeladen()) anzeige.listenKopf("Lade...");
+  if (!markierteGeladen()) anzeige.listenMeldung("Lade...");
   ladeMarkierte();
   if (!m.audioLen) { meldung("Datei nicht lesbar"); return; }
-  anzeige.listenKopf();
+  anzeige.listenMeldung(nullptr);
   starteAbspielen();
 }
 
@@ -335,7 +339,7 @@ static void loescheMarkierte() {
   const int weg = m.markiert;
   m.loeschFrage = false;
   const bool gut = sd.loeschen(weg);
-  const char* text = gut ? nullptr : "Loeschen klappt nicht";
+  const char* text = gut ? nullptr : "Löschen klappt nicht";
   if (gut) {
     if (m.auswahl == weg) m.audioLen = 0;
     m.auswahl = indexNachLoeschen(m.auswahl, weg);
@@ -346,7 +350,7 @@ static void loescheMarkierte() {
       if (gesichert) m.markiert = m.auswahl = (int)sd.aufnahmen.size() - 1;
       text = gesichert ? "Neue Aufnahme gesichert" : "Noch zu wenig Platz";
     }
-    m.listeAb = listenAnfang(m.markiert, LISTE_ZEILEN);
+    m.listeAb = listenAnfang(m.markiert, AUFNAHMEN_ZEILEN);
   }
   zeigeSeite(Seite::LISTE);
   if (text) meldung(text);
@@ -360,9 +364,9 @@ static void listeTippen(int x, int y) {
   }
   if (F_L_ZURUECK.trifft(x, y)) { verlasseListe(); return; }
   const int anzahl = (int)sd.aufnahmen.size();
-  for (int i = 0; i < LISTE_ZEILEN; ++i) {
+  for (int i = 0; i < AUFNAHMEN_ZEILEN; ++i) {
     const int index = m.listeAb + i, vorher = m.markiert;
-    if (!listenFeld(i).trifft(x, y) || index >= anzahl || index == vorher) continue;
+    if (!aufnahmenFeld(i).trifft(x, y) || index >= anzahl || index == vorher) continue;
     if (m.zustand == Zustand::ABSPIELEN) stoppe();
     m.markiert = index;
     anzeige.listenZeile(vorher);
@@ -370,9 +374,9 @@ static void listeTippen(int x, int y) {
     anzeige.listenTasten();
     return;
   }
-  const int schritt = F_HOCH.trifft(x, y) ? -1 : F_RUNTER.trifft(x, y) ? 1 : 0;
+  const int schritt = F_L_HOCH.trifft(x, y) ? -1 : F_L_RUNTER.trifft(x, y) ? 1 : 0;
   if (schritt) {
-    const int neu = listeBlaettern(m.listeAb, schritt, LISTE_ZEILEN, anzahl);
+    const int neu = listeBlaettern(m.listeAb, schritt, AUFNAHMEN_ZEILEN, anzahl);
     if (neu != m.listeAb) {
       if (m.zustand == Zustand::ABSPIELEN) stoppe();
       m.markiert = m.listeAb = neu;  // die markierte Zeile ist immer sichtbar
@@ -382,13 +386,18 @@ static void listeTippen(int x, int y) {
   }
   if (m.markiert < 0) return;
   if (F_L_PLAY.trifft(x, y)) { listePlay(); return; }
-  const bool name = F_L_NAME.trifft(x, y);
-  if (!name && !F_L_LOESCHEN.trifft(x, y)) return;
+  if (!F_L_AENDERN.trifft(x, y)) return;
   if (m.zustand == Zustand::ABSPIELEN) stoppe();
-  if (name) {
+  zeigeSeite(Seite::AENDERN);
+}
+
+static void aendernTippen(int x, int y) {
+  if (F_A_ZURUECK.trifft(x, y)) {
+    zeigeSeite(Seite::LISTE);
+  } else if (F_A_NAME.trifft(x, y)) {
     m.eingabe.beginnen(sd.aufnahmen[m.markiert].name);
     zeigeSeite(Seite::TASTATUR);
-  } else {
+  } else if (F_A_LOESCHEN.trifft(x, y)) {
     m.loeschFrage = true;
     zeigeSeite(Seite::LISTE);
   }
@@ -587,40 +596,53 @@ static void oeffneBluetooth() {
 
 static void einstellungenTippen(int x, int y) {
   if (F_E_ZURUECK.trifft(x, y)) zeigeSeite(Seite::HAUPT);
+  else if (F_E_LAUT.trifft(x, y)) zeigeSeite(Seite::LAUTSTAERKE);
+  else if (F_E_SD.trifft(x, y)) zeigeSeite(Seite::SD);
   else if (F_E_WLAN.trifft(x, y)) sucheWlan();
   else if (F_E_BLUETOOTH.trifft(x, y)) oeffneBluetooth();
   else if (F_E_UPDATE.trifft(x, y)) netz.name[0] ? sucheUpdate() : meldung("Erst WLAN einrichten");
 }
 
+static void spieleOderStoppe() { m.zustand == Zustand::ABSPIELEN ? stoppe() : starteAbspielen(); }
+
+static void lautstaerkeTippen(int x, int y) {
+  if (F_V_LEISER.trifft(x, y)) aendereLautstaerke(-1);
+  else if (F_V_LAUTER.trifft(x, y)) aendereLautstaerke(1);
+  else if (F_V_PLAY.trifft(x, y)) spieleOderStoppe();
+  else if (F_V_ZURUECK.trifft(x, y)) oeffneEinstellungen();
+}
+
 // ---------- Eingaben ----------
 
 static void hauptseiteTippen(int x, int y) {
-  if (F_REC.trifft(x, y)) { starteAufnahme(); return; }
-  if (F_PLAY.trifft(x, y)) { m.zustand == Zustand::ABSPIELEN ? stoppe() : starteAbspielen(); return; }
-  if (F_TEMPO.trifft(x, y)) { tempoZiehen = true; setzeTempo(x); return; }
-  if (T_LEISER.trifft(x, y)) { aendereLautstaerke(-1); return; }
-  if (T_LAUTER.trifft(x, y)) { aendereLautstaerke(1); return; }
-  if (F_ZURUECK.trifft(x, y)) { blaettere(-1); return; }
-  if (F_VOR.trifft(x, y)) { blaettere(1); return; }
+  if (F_REC.trifft(x, y)) starteAufnahme();
+  else if (F_PLAY.trifft(x, y)) spieleOderStoppe();
+  else if (F_TEMPO.trifft(x, y)) { tempoZiehen = true; setzeTempo(x); }
+  else if (F_STIMME.trifft(x, y)) zeigeSeite(Seite::STIMME);
+  else if (F_EINSTELLUNGEN.trifft(x, y)) oeffneEinstellungen();
+  else if (F_NAME.trifft(x, y)) oeffneListe();
+}
+
+// Die Wiedergabe laeuft beim Wechsel zur Hauptseite und zurueck weiter
+static void stimmenTippen(int x, int y) {
+  if (F_S_ZURUECK.trifft(x, y)) { zeigeSeite(Seite::HAUPT); return; }
+  if (F_S_PLAY.trifft(x, y)) { spieleOderStoppe(); return; }
   for (int i = 0; i < FX_ANZAHL; ++i) {
-    if (fxFeld(i).trifft(x, y)) { setzeEffekt((Effekt)i); return; }
+    if (stimmenFeld(i).trifft(x, y)) { setzeEffekt((Effekt)i); return; }
   }
-  if (F_SD.trifft(x, y)) {
-    if (m.zustand == Zustand::ABSPIELEN) stoppe();
-    zeigeSeite(Seite::SD);
-    return;
-  }
-  if (F_EINSTELLUNGEN.trifft(x, y)) { oeffneEinstellungen(); return; }
-  if (F_LISTE.trifft(x, y) || F_INFO.trifft(x, y)) oeffneListe();
 }
 
 static void tippen(int x, int y) {
+  schliesseLautFenster();
   switch (m.seite) {
     case Seite::HAUPT: hauptseiteTippen(x, y); break;
+    case Seite::STIMME: stimmenTippen(x, y); break;
     case Seite::SD: sdSeiteTippen(x, y); break;
     case Seite::LISTE: listeTippen(x, y); break;
+    case Seite::AENDERN: aendernTippen(x, y); break;
     case Seite::TASTATUR: tastaturTippen(x, y); break;
     case Seite::EINSTELLUNGEN: einstellungenTippen(x, y); break;
+    case Seite::LAUTSTAERKE: lautstaerkeTippen(x, y); break;
     case Seite::WLAN: wlanTippen(x, y); break;
     case Seite::PASSWORT: passwortTippen(x, y); break;
     case Seite::UPDATE: updateTippen(x, y); break;
@@ -630,9 +652,9 @@ static void tippen(int x, int y) {
 
 // Die drei Kreise unter dem Bildschirm
 static void kreise() {
-  if (M5.BtnA.wasPressed()) aendereLautstaerke(-1);
+  if (M5.BtnA.wasPressed()) lautstaerkeKreis(-1);
   if (M5.BtnB.wasPressed()) setzeEffekt(naechsterEffekt(m.effekt));
-  if (M5.BtnC.wasPressed()) aendereLautstaerke(1);
+  if (M5.BtnC.wasPressed()) lautstaerkeKreis(1);
 }
 
 // ---------- Start und Hauptschleife ----------
@@ -710,12 +732,13 @@ void loop() {
     sucheKarte();
   } else if (m.zustand != Zustand::AUFNAHME) {
     kreise();
+    if (m.lautFenster && millis() > lautFensterBis) schliesseLautFenster();
     if (meldungBis && millis() > meldungBis) {
       meldungBis = 0;
       anzeige.meldung(nullptr);
     }
     static uint32_t akkuZeit = 0;
-    if (m.seite == Seite::HAUPT && m.zustand == Zustand::BEREIT && millis() - akkuZeit > 15000) { akkuZeit = millis(); anzeige.kopf(); }
+    if (!meldungBis && m.zustand == Zustand::BEREIT && millis() - akkuZeit > 15000) { akkuZeit = millis(); anzeige.akku(); }
   }
   delay(2);
 }

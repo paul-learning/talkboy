@@ -2,11 +2,13 @@
 
 Stimme aufnehmen und verzerrt abspielen, mit Tempo und Effekten über den Touchscreen. Aufnahmen landen als WAV auf der SD-Karte im Ordner `talkboy`. Ohne Karte bleibt die letzte Aufnahme bis zum Ausschalten im Speicher.
 
-Oben auf „Aufnahmen“ tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern, anhören, benennen und nach einer Rückfrage löschen. Ein Name darf 40 Zeichen lang sein und Groß- und Kleinbuchstaben, Ziffern, ä ö ü ß und alle üblichen Satz- und Sonderzeichen enthalten. Er steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Die Zeichen `\ / : * ? " < > |` sind in Dateinamen verboten, dort stehen stattdessen ähnliche wie `：`. Am PC geht das Umbenennen genauso, mit denselben Zeichen. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
+Auf der Hauptseite sind nur REC, PLAY, das Tempo und die Stimme. Ein Tipp auf die Stimme öffnet die Auswahl: Normal, Tief, Hoch, Robo und Echo. Dort lässt sich auch gleich abspielen und beim Hören umschalten.
 
-Das Zahnrad oben öffnet die Einstellungen mit WLAN, Bluetooth und Updates, siehe „Bluetooth-Lautsprecher“ und „Update über WLAN“.
+Oben auf den Namen der Aufnahme tippen öffnet die Liste aller Aufnahmen. Dort lassen sie sich durchblättern und anhören, „Ändern“ benennt sie um oder löscht sie nach einer Rückfrage. Ein Name darf 40 Zeichen lang sein und Groß- und Kleinbuchstaben, Ziffern, ä ö ü ß und alle üblichen Satz- und Sonderzeichen enthalten. Er steht hinter der Nummer im Dateinamen, zum Beispiel `A0007 Oma.wav`. Die Zeichen `\ / : * ? " < > |` sind in Dateinamen verboten, dort stehen stattdessen ähnliche wie `：`. Am PC geht das Umbenennen genauso, mit denselben Zeichen. Dateien mit anderen Namen zeigt der Talkboy nicht an, er überschreibt sie aber auch nicht. Ist die Karte voll, lässt sich in der Liste Platz schaffen.
 
-Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter.
+Das Zahnrad oben öffnet die Einstellungen mit Lautstärke, Bluetooth, WLAN, Update und SD-Karte, siehe „Bluetooth-Lautsprecher“ und „Update über WLAN“. Dort steht auch der Akkustand. Ein roter Punkt am Zahnrad heißt: Die SD-Karte macht Probleme oder der Akku hat weniger als 20 %.
+
+Die drei Kreise unter dem Bildschirm: links leiser, Mitte nächster Effekt, rechts lauter. Die neue Lautstärke wird kurz groß eingeblendet.
 
 ## Einmalig einrichten (Windows, PowerShell)
 
@@ -46,8 +48,8 @@ arduino-cli monitor -p COM5 --config baudrate=115200
 
 Ab Test 5 holt sich der Talkboy neue Versionen selbst. Test 5 muss dafür einmal per Kabel drauf.
 
-1. Zahnrad antippen, dann „Einrichten“. WLAN auswählen und das Passwort eintippen.
-2. „Update suchen“ zeigt, ob es auf GitHub ein neueres Release gibt. Erst „Installieren“ lädt es und startet neu.
+1. Zahnrad antippen, dann „WLAN“. WLAN auswählen und das Passwort eintippen.
+2. „Update“ in den Einstellungen zeigt, ob es auf GitHub ein neueres Release gibt. Erst „Installieren“ lädt es und startet neu.
 
 - Es gehen WLANs mit 2,4 GHz und WPA2 oder WPA3 sowie offene ohne Anmeldeseite. Versteckte WLANs findet er nicht.
 - Name und Passwort liegen unverschlüsselt im internen Speicher des Geräts, nicht auf der SD-Karte und nicht auf GitHub. „Vergessen“ in der WLAN-Liste entfernt sie. Auch das Aufspielen von `talkboy.bin` per Kabel löscht sie, `arduino-cli compile --upload` nicht.
@@ -57,8 +59,8 @@ Ab Test 5 holt sich der Talkboy neue Versionen selbst. Test 5 muss dafür einmal
 ## Bluetooth-Lautsprecher
 
 1. Lautsprecher oder Kopfhörer in den Koppelmodus schalten.
-2. Zahnrad antippen, dann bei Bluetooth auf „Verbinden“. Die Suche dauert etwa 8 bis 20 Sekunden.
-3. Den Lautsprecher in der Liste antippen. Ist er verbunden, wird die Zeile gelb, und auf der Hauptseite steht „BT“ über der Lautstärke.
+2. Zahnrad antippen, dann „Bluetooth“. Die Suche dauert etwa 8 bis 20 Sekunden.
+3. Den Lautsprecher in der Liste antippen. Ist er verbunden, wird die Zeile gelb, und in den Einstellungen steht sein Name in Blau.
 
 - Der Talkboy merkt sich einen Lautsprecher und verbindet sich beim Einschalten von selbst. Noch einmal antippen trennt ihn, „Vergessen“ entfernt ihn.
 - Aufgenommen wird immer mit dem eingebauten Mikrofon. Ohne Verbindung spielt der eingebaute Lautsprecher.
@@ -84,7 +86,7 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 - **Aufspielen bricht ab:** in `talkboy/sketch.yaml` `UploadSpeed=921600` auf `UploadSpeed=115200` ändern und noch mal starten.
 - **Fehler wegen zu langer Pfade oder fehlender Dateien beim ersten Bauen:** vorher `$env:ARDUINO_DIRECTORIES_DATA = "C:\ard"` setzen und noch mal starten.
 
-- **SD-Karte wird nicht erkannt:** Oben links auf die SD-Anzeige tippen, die Seite nennt den Grund. Manche Karten kommen mit dem Core2 nicht zurecht, obwohl sie am PC laufen. Dann hilft eine andere Karte mit FAT32.
+- **SD-Karte wird nicht erkannt:** Zahnrad und dann „SD-Karte“ antippen, die Seite nennt den Grund. Manche Karten kommen mit dem Core2 nicht zurecht, obwohl sie am PC laufen. Dann hilft eine andere Karte mit FAT32.
 
 ## Was wo liegt
 
@@ -116,6 +118,6 @@ py -m esptool --port COM5 write-flash 0x0 talkboy.bin
 
 Änderungen kommen als Pull Request. GitHub Actions führt dabei die Tests aus und baut die Firmware. Die gebaute Datei hängt am Lauf unter „Artifacts“, so lässt sie sich vor dem Merge ausprobieren.
 
-Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen (Form: `Test 7`).
+Für eine neue Version `VERSION` in `talkboy.ino` hochzählen. Nach dem Merge entsteht automatisch ein Release mit `talkboy.bin` fürs Kabel und `talkboy-update.bin` fürs WLAN. Der Talkboy vergleicht die Zahl am Ende von `VERSION`, sie muss also steigen (Form: `Test 8`).
 
 Die Tests laufen auch lokal mit `make -C tests` (Linux, macOS oder WSL).

@@ -8,7 +8,9 @@
 #include "wav.h"
 
 enum class Zustand : uint8_t { BEREIT, AUFNAHME, ABSPIELEN };
-enum class Seite : uint8_t { HAUPT, SD, LISTE, TASTATUR, EINSTELLUNGEN, WLAN, PASSWORT, UPDATE, BLUETOOTH };
+enum class Seite : uint8_t {
+  HAUPT, STIMME, SD, LISTE, AENDERN, TASTATUR, EINSTELLUNGEN, LAUTSTAERKE, WLAN, PASSWORT, UPDATE, BLUETOOTH
+};
 enum class UpdateStand : uint8_t { AKTUELL, NEU, VORAUS, FEHLER };  // VORAUS: neuer als GitHub
 
 struct Modell {
@@ -19,6 +21,7 @@ struct Modell {
   Effekt effekt = FX_NORMAL;
   float tempo = 1.0f;
   int lautstaerke = 8;       // 0..LAUTSTAERKE_MAX
+  bool lautFenster = false;  // die Lautstaerke ist gerade ueber der Seite eingeblendet
   bool ueberBluetooth = false;  // die laufende Wiedergabe geht an den Bluetooth-Lautsprecher
   bool formatFrage = false;  // SD-Seite wartet auf die Bestaetigung zum Formatieren
 
