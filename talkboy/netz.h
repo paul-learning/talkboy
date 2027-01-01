@@ -190,7 +190,7 @@ class Netz {
       if (jetzt != prozent) fortschritt(prozent = jetzt);
     }
     // prueft die Pruefsumme, die im Programm selbst steckt
-    if (!Update.end()) { fehler = "Update ist beschaedigt"; return false; }
+    if (!Update.end()) { fehler = "Update ist beschädigt"; return false; }
     return true;
   }
 };

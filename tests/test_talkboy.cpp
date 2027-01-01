@@ -463,18 +463,22 @@ static void testRegler() {
 }
 
 static void testLayout() {
-  std::vector<Feld> haupt = {F_SD, F_LISTE, F_EINSTELLUNGEN, F_ZURUECK, F_INFO, F_VOR, F_TEMPO, F_LEISER, F_LAUTSTAERKE, F_LAUTER, F_REC, F_PLAY};
-  for (int i = 0; i < FX_ANZAHL; ++i) haupt.push_back(fxFeld(i));
-  std::vector<Feld> liste = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_L_ZURUECK, F_L_PLAY, F_L_NAME, F_L_LOESCHEN};
+  std::vector<Feld> haupt = {F_NAME, F_EINSTELLUNGEN, F_STIMME, F_TEMPO, F_REC, F_PLAY};
+  std::vector<Feld> stimme = {F_S_PLAY, F_S_ZURUECK};
+  for (int i = 0; i < FX_ANZAHL; ++i) stimme.push_back(stimmenFeld(i));
+  std::vector<Feld> liste = {F_L_HOCH, F_L_RUNTER, F_L_ZURUECK, F_L_PLAY, F_L_AENDERN};
+  for (int i = 0; i < AUFNAHMEN_ZEILEN; ++i) liste.push_back(aufnahmenFeld(i));
+  std::vector<Feld> aendern = {F_A_KOPF, F_A_NAME, F_A_LOESCHEN, F_A_ZURUECK};
+  std::vector<Feld> laut = {F_LISTE_KOPF, F_V_STAND, F_V_LEISER, F_V_LAUTER, F_V_ZURUECK, F_V_PLAY};
   std::vector<Feld> wlan = {F_LISTE_KOPF, F_HOCH, F_RUNTER, F_W_ZURUECK, F_W_SUCHEN, F_W_VERGESSEN};
-  for (int i = 0; i < LISTE_ZEILEN; ++i) for (auto* s : {&liste, &wlan}) s->push_back(listenFeld(i));
+  for (int i = 0; i < LISTE_ZEILEN; ++i) wlan.push_back(listenFeld(i));
   std::vector<Feld> tastatur = {F_EINGABE, F_T_ABBRUCH, F_T_BUCHSTABEN, F_T_ZEICHEN, F_T_FERTIG}, passwort = tastatur;
   for (int i = 0; i < NAME_TASTEN; ++i) tastatur.push_back(tastenFeld(i, NAME_SPALTEN));
   for (int i = 0; i < TASTEN_ANZAHL; ++i) passwort.push_back(tastenFeld(i, TASTEN_SPALTEN));
-  std::vector<Feld> einstellungen = {F_LISTE_KOPF, F_E_WLAN, F_E_BLUETOOTH, F_E_UPDATE, F_E_ZURUECK};
-  const Feld &ja = F_LOESCHEN_JA, &weg = F_L_LOESCHEN;
-  PRUEFE(ja.x + ja.w < weg.x || weg.x + weg.w < ja.x, "Doppeltipp auf Loeschen wuerde loeschen");
-  for (const auto& seite : {haupt, liste, tastatur, wlan, passwort, einstellungen, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
+  std::vector<Feld> einstellungen = {F_LISTE_KOPF, F_E_LAUT, F_E_BLUETOOTH, F_E_WLAN, F_E_UPDATE, F_E_SD, F_E_ZURUECK};
+  const Feld &ja = F_LOESCHEN_JA, &weg = F_A_LOESCHEN;
+  PRUEFE(ja.x + ja.w < weg.x || weg.x + weg.w < ja.x || weg.y + weg.h < ja.y, "Doppeltipp auf Loeschen wuerde loeschen");
+  for (const auto& seite : {haupt, stimme, liste, aendern, laut, tastatur, wlan, passwort, einstellungen, std::vector<Feld>{F_SD_LINKS, F_SD_RECHTS}}) {
     for (size_t i = 0; i < seite.size(); ++i) {
       const Feld& a = seite[i];
       PRUEFE(a.x >= 0 && a.y >= 0 && a.x + a.w <= BREITE && a.y + a.h <= HOEHE, "Feld %zu ragt hinaus", i);
@@ -485,15 +489,10 @@ static void testLayout() {
       }
     }
   }
-  // Lautstaerke: Trefferflaeche deckt die Taste ab, ist gross genug und stoert keine Nachbarn
-  for (auto [taste, flaeche] : {std::pair<Feld, Feld>{F_LEISER, T_LEISER}, {F_LAUTER, T_LAUTER}}) {
-    PRUEFE(flaeche.trifft(taste.x, taste.y) && flaeche.trifft(taste.x + taste.w - 1, taste.y + taste.h - 1), "Taste");
-    PRUEFE(flaeche.w >= 48 && flaeche.h >= 48, "%d x %d", flaeche.w, flaeche.h);
-    PRUEFE(flaeche.x >= F_TEMPO.x + F_TEMPO.w && flaeche.y >= fxFeld(0).y + fxFeld(0).h &&
-           flaeche.y + flaeche.h <= F_PLAY.y && flaeche.x + flaeche.w <= BREITE, "Nachbarn");
-  }
-  PRUEFE(T_LEISER.x + T_LEISER.w <= T_LAUTER.x, "Lautstaerke-Flaechen ueberlappen");
-  PRUEFE(F_TEMPO.trifft(TEMPO_X0, TEMPO_Y) && F_TEMPO.trifft(TEMPO_X1, TEMPO_Y), "Schieber liegt ausserhalb");
+  // Auf der Hauptseite soll nichts fummelig sein
+  for (const Feld& f : haupt) PRUEFE(f.w >= 48 && f.h >= 48, "%d x %d", f.w, f.h);
+  for (int x : {TEMPO_X0 - TEMPO_KNOPF - 1, TEMPO_X1 + TEMPO_KNOPF})
+    for (int y : {TEMPO_Y - TEMPO_KNOPF - 2, TEMPO_Y + TEMPO_KNOPF + 1}) PRUEFE(F_TEMPO.trifft(x, y), "Schieber ragt hinaus");
 }
 
 int main() {
