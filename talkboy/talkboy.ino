@@ -375,13 +375,14 @@ static void loescheMarkierte() {
     m.listeAb = listenAnfang(m.markiert, AUFNAHMEN_ZEILEN);
   }
   zeigeSeite(Seite::LISTE);
+  seitenWechsel = millis();  // auch hier soll ein Doppeltipp nichts treffen
   if (text) meldung(text);
 }
 
 static void listeTippen(int x, int y) {
   if (m.loeschFrage) {
     if (F_LOESCHEN_JA.trifft(x, y)) loescheMarkierte();
-    else if (F_LOESCHEN_NEIN.trifft(x, y)) { m.loeschFrage = false; zeigeSeite(Seite::LISTE); }
+    else if (F_LOESCHEN_NEIN.trifft(x, y)) { m.loeschFrage = false; zeigeSeite(Seite::LISTE); seitenWechsel = millis(); }
     return;
   }
   if (F_L_ZURUECK.trifft(x, y)) { verlasseListe(); return; }
